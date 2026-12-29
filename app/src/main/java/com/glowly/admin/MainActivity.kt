@@ -423,6 +423,7 @@ fun GlowlyApp(activity: FragmentActivity) {
                                 loading = loading,
                                 error = error,
                                 costs = costs,
+                                products = products,
                                 onChanged = { updated -> orders = updated },
                                 onRefresh = { reloadKey++ }
                             )

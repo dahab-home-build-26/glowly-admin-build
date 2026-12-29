@@ -379,6 +379,7 @@ fun OrdersScreen(
     loading: Boolean,
     error: String?,
     costs: Map<String, Double> = emptyMap(),
+    products: List<ProductRow> = emptyList(),
     onRefresh: () -> Unit = {},
     onChanged: (List<OrderRow>) -> Unit
 ) {
@@ -398,6 +399,18 @@ fun OrdersScreen(
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var pendingCount by remember { mutableStateOf(Cache.pendingCount(ctx)) }
+    var newOpen by remember { mutableStateOf(false) }
+
+    if (newOpen) {
+        NewOrderScreen(
+            store = store,
+            products = products,
+            costs = costs,
+            onCreated = { onRefresh() },
+            onBack = { newOpen = false }
+        )
+        return
+    }
 
     LaunchedEffect(pendingRef, orders) {
         val ref = pendingRef
@@ -562,6 +575,7 @@ fun OrdersScreen(
                             }
                         }) { Text("$pendingCount مستنية مزامنة", color = StLateFg, fontSize = 12.sp) }
                     }
+                    TextButton(onClick = { newOpen = true }) { Text("+ أوردر", color = Accent, fontSize = 12.5.sp) }
                     TextButton(enabled = !workshopBusy, onClick = {
                         val list = if (selected.isNotEmpty()) orders.filter { selected.contains(it.id) } else orders
                         if (list.isEmpty()) return@TextButton

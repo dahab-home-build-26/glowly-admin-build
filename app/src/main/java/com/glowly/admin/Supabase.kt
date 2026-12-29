@@ -124,6 +124,25 @@ object Supabase {
         }
     }
 
+    /** إضافة أوردر — بيرجع الصف زي ما السيرفر حفظه */
+    fun insertOrder(access: String, body: JSONObject): JSONObject {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_orders")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=representation")
+            .post(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("إضافة الأوردر", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) throw RuntimeException("السيرفر مردّش الأوردر الجديد")
+            return arr.getJSONObject(0)
+        }
+    }
+
     fun insertProduct(access: String, body: JSONObject): JSONObject {
         val req = Request.Builder()
             .url("$URL/rest/v1/glowly_products")
