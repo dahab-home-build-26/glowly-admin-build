@@ -51,10 +51,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
-import androidx.work.BackoffPolicy
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -133,28 +129,11 @@ internal suspend fun fetchOrders(store: SessionStore): List<OrderRow> = withCont
     }
 }
 
-fun scheduleOrderWatch(ctx: Context) {
-    val req = PeriodicWorkRequestBuilder<OrderWatchWorker>(15, TimeUnit.MINUTES)
-        .setConstraints(
-            androidx.work.Constraints.Builder()
-                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
-                .build()
-        )
-        .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
-        .build()
-    WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
-        "glowly_order_watch",
-        ExistingPeriodicWorkPolicy.KEEP,
-        req
-    )
-}
-
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         intent?.getStringExtra("open_ref")?.let { Nav.openRef.value = it }
-        scheduleOrderWatch(this)
         Pal.dark = Prefs.dark(this)
         Pal.accent = Prefs.accent(this)
         Pal.fontScale = Prefs.fontScale(this)

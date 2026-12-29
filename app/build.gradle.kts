@@ -13,8 +13,8 @@ android {
         applicationId = "com.glowly.admin"
         minSdk = 26
         targetSdk = 34
-        versionCode = 27
-        versionName = "2.5.10"
+        versionCode = 36
+        versionName = "2.5.18"
     }
     signingConfigs {
         create("release") {
@@ -60,7 +60,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-text-google-fonts")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.2")
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("androidx.fragment:fragment-ktx:1.8.1")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

@@ -89,14 +89,6 @@ fun StoreDataScreen(
                             onClick = { copy(STORE_URL, "لينك المتجر") },
                             size = 36.dp, tint = Text2
                         )
-                        Spacer(Modifier.width(6.dp))
-                        CircleButton(
-                            Icons.Outlined.OpenInNew,
-                            onClick = {
-                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(STORE_URL))) }
-                            },
-                            size = 36.dp, tint = Accent
-                        )
                     }
                 }
             }

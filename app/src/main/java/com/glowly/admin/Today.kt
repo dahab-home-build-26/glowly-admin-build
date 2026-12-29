@@ -165,7 +165,7 @@ fun TodayScreen(
                 Text("مكسبك النهاردة", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 if (marginToday == null) {
-                    Text("المكسب غير محسوب", color = Text2, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                    Text("المكسب غير محقق", color = Text2, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
                     Text("إيراد ${num(revenueToday)} ج.م", color = Text2, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
@@ -337,7 +337,7 @@ private fun TodayHeader(onBell: () -> Unit, onRefresh: () -> Unit = {}) {
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text("جلوي", color = Text1, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+            Text("Glowly", color = Text1, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
             Text("محلك في جيبك", color = Text2, fontSize = 11.5.sp)
         }
         Spacer(Modifier.width(8.dp))

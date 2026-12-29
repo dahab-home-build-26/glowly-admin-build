@@ -8,8 +8,6 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.work.CoroutineWorker
-import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -141,24 +139,6 @@ class AndroidOrderNotifier(private val ctx: Context) : OrderNotifier {
                     mgr.createNotificationChannel(ch)
                 }
             }
-        }
-    }
-}
-
-class OrderWatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
-        val store = SessionStore(applicationContext)
-        if (!store.isLoggedIn) return Result.success()
-
-        val source: NewOrderSource = LocalNewOrderSource()
-        val notifier: OrderNotifier = AndroidOrderNotifier(applicationContext)
-        val seen = SeenOrders(applicationContext)
-
-        return try {
-            AndroidOrderNotifier.checkOnce(source, notifier, seen, store)
-            Result.success()
-        } catch (e: Exception) {
-            Result.retry()
         }
     }
 }

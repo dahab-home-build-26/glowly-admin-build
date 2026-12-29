@@ -68,13 +68,6 @@ fun WaMessagesScreen(onBack: () -> Unit) {
                         Spacer(Modifier.weight(1f))
                         Text("تعديل", color = Accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        WaTemplates.render(
-                            texts[kind] ?: "", "سارة", "GLW-1247", 498.0, "أرامكس", "AWB123"
-                        ),
-                        color = Text2, fontSize = 12.5.sp, lineHeight = 19.sp
-                    )
                 }
                 Spacer(Modifier.height(10.dp))
             }
