@@ -334,17 +334,24 @@ object Supabase {
         }
     }
 
-    fun patchOrder(access: String, id: String, body: JSONObject) {
+    fun patchOrder(access: String, id: String, body: JSONObject): JSONObject? {
         val req = Request.Builder()
             .url("$URL/rest/v1/glowly_orders?id=eq.$id")
             .addHeader("apikey", ANON)
             .addHeader("Authorization", "Bearer $access")
             .addHeader("Content-Type", "application/json")
-            .addHeader("Prefer", "return=minimal")
+            .addHeader("Prefer", "return=representation")
             .patch(body.toString().toRequestBody(json))
             .build()
         http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw apiError("تحديث الأوردر فشل", res.code, res.body?.string().orEmpty())
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("تحديث الأوردر فشل", res.code, text)
+            // 200 من غير صف = مفيش حاجة اتحدّثت فعليًا (مش نخليها تبان ناجحة)
+            val arr = runCatching { JSONArray(text) }.getOrNull()
+            if (arr == null || arr.length() == 0) {
+                throw RuntimeException("السيرفر رد 200 بس مفيش صف اتحدّث — الأوردر مش موجود أو مفيش صلاحية")
+            }
+            return arr.optJSONObject(0)
         }
     }
 

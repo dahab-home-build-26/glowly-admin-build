@@ -38,6 +38,7 @@ import org.json.JSONObject
 fun OrderEditDialog(
     order: OrderRow,
     store: SessionStore?,
+    costs: Map<String, Double> = emptyMap(),
     onSaved: (OrderRow) -> Unit,
     onClose: () -> Unit
 ) {
@@ -65,7 +66,7 @@ fun OrderEditDialog(
     }
     var customNote by remember(order.id) { mutableStateOf(order.json.s("custom_note")) }
     var productCost by remember(order.id) {
-        mutableStateOf(orderProductCost(order, emptyMap())?.let { if (it > 0) num(it) else "" } ?: "")
+        mutableStateOf(orderProductCost(order, costs)?.let { if (it > 0) num(it) else "" } ?: "")
     }
     var shipPaid by remember(order.id) {
         mutableStateOf(orderShipPaid(order)?.let { num(it) } ?: "")

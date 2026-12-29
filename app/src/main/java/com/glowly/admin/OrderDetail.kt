@@ -388,6 +388,7 @@ fun OrderDetailScreen(
             OrderEditDialog(
                 order = editedRow ?: o,
                 store = store,
+                costs = costs,
                 onSaved = { fresh ->
                     editedRow = fresh
                     onChanged(fresh.ref)
@@ -787,6 +788,64 @@ fun OrderDetailScreen(
                                     modifier = Modifier.clickable { all = !all }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(20.dp)) }
+            item {
+                val prodCost = orderProductCost(o, costs)
+                val shipPaidV = orderShipPaid(o)
+                val shipChargedV = orderShipCharged(o)
+                AppCard(Modifier.fillMaxWidth()) {
+                    Text("المكسب", color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    if (prodCost == null) {
+                        Text("غير محسوب — تكلفة المنتج ناقصة", color = Text2, fontSize = 12.5.sp)
+                    } else {
+                        val productProfit = orderPaid(o) - prodCost
+                        Row(Modifier.fillMaxWidth()) {
+                            Text("مكسب المنتج", color = Text2, fontSize = 12.5.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                (if (productProfit >= 0) "+ " else "− ") + num(kotlin.math.abs(productProfit)),
+                                color = if (productProfit >= 0) Accent else StLateFg,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        if (shipChargedV != null && shipPaidV != null) {
+                            val diff = shipChargedV - shipPaidV
+                            Row(Modifier.fillMaxWidth()) {
+                                Text("الشحن", color = Text2, fontSize = 12.5.sp)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    (if (diff >= 0) "مكسب شحن + " else "خسارة شحن − ") + num(kotlin.math.abs(diff)),
+                                    color = if (diff >= 0) Accent else StLateFg,
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        } else if (shipPaidV != null || shipChargedV != null) {
+                            Text(
+                                "الشحن: " + listOfNotNull(
+                                    shipChargedV?.let { "على العميلة " + num(it) },
+                                    shipPaidV?.let { "دفعتيها " + num(it) }
+                                ).joinToString(" · ") + " — ناقص طرف للحساب",
+                                color = Text3, fontSize = 11.5.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        val totalProfit = productProfit - (shipPaidV ?: 0.0) + 0.0
+                        Row(Modifier.fillMaxWidth()) {
+                            Text("إجمالي المكسب", color = Text1, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                num(totalProfit) + " ج.م",
+                                color = if (totalProfit >= 0) Accent else StLateFg,
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
