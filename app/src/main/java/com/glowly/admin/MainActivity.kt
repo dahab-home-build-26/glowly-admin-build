@@ -393,6 +393,7 @@ fun GlowlyApp(activity: FragmentActivity) {
                             )
                             "products" -> ProductsScreen(store, costs = costs, categories = categories, initialFilter = productsFilter)
                             "ideas" -> IdeasScreen(store)
+                            "categories" -> CategoriesScreen(store, products) { overlay = null }
                             "customers" -> CustomersScreen(orders, loading) { c -> openCustomer = c }
                             "more" -> MoreScreen(store, onLogout = { store.clear(); screen = "login" }, onOpen = { overlay = it })
                             else -> OrdersScreen(

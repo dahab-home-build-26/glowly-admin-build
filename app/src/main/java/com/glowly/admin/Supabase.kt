@@ -349,6 +349,57 @@ object Supabase {
     }
 
     /** تصنيفات المتجر من الجدول — مفيش أسماء مخترعة (N-50). */
+    /** قراءة الأقسام كاملة (id, title, title_en, note, sort) */
+    fun categoriesFull(access: String): org.json.JSONArray {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_categories?select=*&order=sort.asc")
+            .addHeader("apikey", ANON).addHeader("Authorization", "Bearer $access")
+            .get().build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("قراءة الأقسام", res.code, text)
+            return JSONArray(text)
+        }
+    }
+
+    /** تعديل قسم — بيرجع الصف اللي السيرفر رجّعه (مفيش تحديث من غير تأكيد) */
+    fun patchCategory(access: String, id: String, body: JSONObject): JSONObject {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_categories?id=eq.${java.net.URLEncoder.encode(id, "UTF-8")}")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=representation")
+            .patch(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("تعديل القسم", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) throw RuntimeException("السيرفر مردّش الصف بعد التعديل")
+            return arr.getJSONObject(0)
+        }
+    }
+
+    /** إضافة قسم — بيرجع الصف الجديد زي ما السيرفر حفظه */
+    fun addCategory(access: String, body: JSONObject): JSONObject {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_categories")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=representation")
+            .post(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("إضافة قسم", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) throw RuntimeException("السيرفر مردّش القسم الجديد")
+            return arr.getJSONObject(0)
+        }
+    }
+
     fun categories(access: String): List<Pair<String, String>> {
         val req = Request.Builder()
             .url("$URL/rest/v1/glowly_categories?select=*")
