@@ -317,6 +317,7 @@ fun OrdersScreen(
     var moveErr by remember { mutableStateOf<String?>(null) }
     var moving by remember { mutableStateOf(false) }
     var moveNote by remember { mutableStateOf<String?>(null) }
+    var workshopBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
 
@@ -473,6 +474,35 @@ fun OrdersScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     moveNote?.let { Text(it, color = Text2, fontSize = 12.sp) }
+                    TextButton(enabled = !workshopBusy, onClick = {
+                        val list = if (selected.isNotEmpty()) orders.filter { selected.contains(it.id) } else orders
+                        if (list.isEmpty()) return@TextButton
+                        workshopBusy = true
+                        scope.launch {
+                            val urls = withContext(Dispatchers.IO) {
+                                list.associate { o ->
+                                    val raw = o.json.s("eye_photo_url")
+                                    val acc = store.access.orEmpty()
+                                    val url = when {
+                                        raw.isBlank() -> ""
+                                        raw.startsWith("http") -> raw
+                                        else -> runCatching { Supabase.signedUrl(acc, raw, OrderPhotos.BUCKET) }.getOrNull()
+                                            ?: runCatching { Supabase.signedUrl(acc, raw, "glowly-customer-photos") }.getOrNull()
+                                            ?: ""
+                                    }
+                                    o.id to url
+                                }
+                            }
+                            val res = runCatching {
+                                withContext(Dispatchers.IO) { Workshop.build(ctx, list, urls) }
+                            }
+                            workshopBusy = false
+                            res.onSuccess { file ->
+                                moveNote = "ملف الورشة جاهز: ${list.size} أوردر"
+                                runCatching { Workshop.share(ctx, file) }
+                            }.onFailure { moveNote = it.message }
+                        }
+                    }) { Text(if (workshopBusy) "بيجهّز…" else "ملف الورشة", color = Accent, fontSize = 12.5.sp) }
                 }
             }
 
