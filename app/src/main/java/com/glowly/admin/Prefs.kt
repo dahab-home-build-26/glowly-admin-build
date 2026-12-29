@@ -30,6 +30,10 @@ object Prefs {
     fun fontScale(c: Context): Float = sp(c).getFloat("fontScale", 1f)
     fun setFontScale(c: Context, v: Float) { sp(c).edit().putFloat("fontScale", v).apply() }
 
+    /** قفل البصمة عند الفتح — مقفول افتراضيًا؛ منار تفعّله لو عايزة */
+    fun lockOnOpen(c: Context): Boolean = sp(c).getBoolean("lock_on_open", false)
+    fun setLockOnOpen(c: Context, v: Boolean) { sp(c).edit().putBoolean("lock_on_open", v).apply() }
+
     fun supportPhone(c: Context): String = sp(c).getString("supportPhone", "201065794778") ?: "201065794778"
     fun setSupportPhone(c: Context, v: String) { sp(c).edit().putString("supportPhone", v.filter { it.isDigit() }).apply() }
 }

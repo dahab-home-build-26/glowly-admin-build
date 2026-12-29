@@ -308,11 +308,18 @@ fun GlowlyApp(activity: FragmentActivity) {
         )) {
             when (screen) {
                 "login" -> LoginScreen(store) { Diag.step(ctx, "login:ok"); screen = "main" }
-                "lock" -> LockScreen(
-                    activity,
-                    onUnlock = { Diag.step(ctx, "lock:unlocked"); screen = "main" },
-                    onPassword = { screen = "login" }
-                )
+                "lock" -> if (Prefs.lockOnOpen(activity)) {
+                    LockScreen(
+                        activity,
+                        onUnlock = { Diag.step(ctx, "lock:unlocked"); screen = "main" },
+                        onPassword = { screen = "login" }
+                    )
+                } else {
+                    // البصمة اختيارية ومقفولة افتراضيًا: أي محاولة قفل بتروح للهوم مباشرة
+                    Diag.step(ctx, "lock:skipped")
+                    screen = "main"
+                    Box(Modifier.fillMaxSize())
+                }
                 else -> Box(Modifier.fillMaxSize()) {
                     val detailOpen by Nav.detailOpen.collectAsState()
                     val overlayOpen = overlay != null || openCustomer != null
