@@ -213,6 +213,18 @@ fun GlowlyApp(activity: FragmentActivity) {
     val ctx = LocalContext.current
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    // أول ما الشبكة ترجع: الطابور بيتزامن لوحده والتطبيق بيحدّث من غير تدخّل
+    LaunchedEffect(Unit) {
+        Net.watch(ctx) {
+            if (screen == "main" && !syncing && (Cache.pendingCount(ctx) > 0 || orders.isEmpty())) {
+                Diag.step(ctx, "net:online:autosync")
+                syncing = true
+                lastSync = nowClock()
+                reloadKey++
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         AndroidOrderNotifier.ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -281,6 +293,7 @@ fun GlowlyApp(activity: FragmentActivity) {
             categories = emptyList()
         }
         loading = false
+        syncing = false
     }
 
     // رجوع الأندرويد: من أي تبويب → «النهاردة»، ومن النهاردة → ضغطتين للخروج
