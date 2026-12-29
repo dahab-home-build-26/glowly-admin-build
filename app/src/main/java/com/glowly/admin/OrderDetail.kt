@@ -699,27 +699,50 @@ fun OrderDetailScreen(
             }
 
             run {
-                item { Spacer(Modifier.height(20.dp)) }
-                item { SectionTitle("تفاصيل التخصيص") }
-                item { Spacer(Modifier.height(8.dp)) }
-                item {
-                    AppCard(Modifier.fillMaxWidth()) {
-                        InfoLine("الاسم المحفور", engravingName.ifBlank { "غير محدد" })
-                        Spacer(Modifier.height(6.dp))
-                        InfoLine("ملاحظة التخصيص", customNote.ifBlank { "غير محدد" })
-                        Spacer(Modifier.height(6.dp))
-                        if (custom != null) listOf(
-                            "colors" to "الألوان",
-                            "mode" to "أبيض وأسود",
-                            "engraving" to "نوع الحفر",
-                            "engraving_text" to "نص الحفر",
-                            "name" to "الاسم المطلوب",
-                            "date" to "التاريخ المطلوب"
-                        ).forEach { (k, label) ->
-                            val v = runCatching { custom!!.s(k) }.getOrDefault("")
-                            if (v.isNotBlank()) {
-                                InfoLine(label, v)
+                // أسطر صغيرة: كل سطر بيظهر بس لو ليه قيمة، ومفيش بلوك خالص لو مفيش أي قيمة
+                val cv = { k: String -> runCatching { custom?.s(k) ?: "" }.getOrDefault("") }
+                val lines = buildList {
+                    if (cv("colors").isNotBlank()) add("اللون" to cv("colors"))
+                    if (engravingName.isNotBlank()) add("الاسم المحفور" to engravingName)
+                    if (cv("date").isNotBlank()) add("التاريخ المحفور" to cv("date"))
+                    if (cv("mode").isNotBlank()) add("نوع الحفر" to cv("mode"))
+                    if (cv("engraving").isNotBlank()) add("الحفر" to cv("engraving"))
+                    if (cv("engraving_text").isNotBlank()) add("نص الحفر" to cv("engraving_text"))
+                    if (cv("name").isNotBlank()) add("الاسم المطلوب" to cv("name"))
+                }
+                if (lines.isNotEmpty()) {
+                    item { Spacer(Modifier.height(20.dp)) }
+                    item { SectionTitle("تفاصيل التخصيص") }
+                    item { Spacer(Modifier.height(8.dp)) }
+                    item {
+                        AppCard(Modifier.fillMaxWidth()) {
+                            lines.forEachIndexed { i, (label, value) ->
+                                if (i > 0) Spacer(Modifier.height(6.dp))
+                                InfoLine(label, value)
+                            }
+                        }
+                    }
+                }
+                if (customNote.isNotBlank()) {
+                    item { Spacer(Modifier.height(16.dp)) }
+                    item { SectionTitle("ملاحظة العميلة") }
+                    item { Spacer(Modifier.height(8.dp)) }
+                    item {
+                        var all by remember { mutableStateOf(false) }
+                        AppCard(Modifier.fillMaxWidth()) {
+                            Text(
+                                customNote,
+                                color = Text1, fontSize = 13.sp, lineHeight = 20.sp,
+                                maxLines = if (all) Int.MAX_VALUE else 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (customNote.length > 90) {
                                 Spacer(Modifier.height(6.dp))
+                                Text(
+                                    if (all) "أقل" else "اقرئي الكل",
+                                    color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable { all = !all }
+                                )
                             }
                         }
                     }
@@ -731,14 +754,15 @@ fun OrderDetailScreen(
                 AppCard(Modifier.fillMaxWidth()) {
                     items.forEachIndexed { i, it ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val rowPhoto = customerPhotoUrl.ifBlank { it.photo }
                             Box(
-                                Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(Surface2),
+                                Modifier.size(76.dp).clip(RoundedCornerShape(14.dp)).background(Surface2),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Outlined.Image, null, tint = Text3, modifier = Modifier.size(22.dp))
-                                if (it.photo.isNotBlank()) {
+                                if (rowPhoto.isNotBlank()) {
                                     AsyncImage(
-                                        model = it.photo, contentDescription = null, contentScale = ContentScale.Crop,
+                                        model = rowPhoto, contentDescription = null, contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -846,12 +870,6 @@ fun OrderDetailScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                Collapsible("سجل الرسائل", "0", Icons.Outlined.Forum, showLog) { showLog = !showLog }
-                if (showLog) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("مفيش رسائل مسجلة للطلب ده", color = Text2, fontSize = 13.sp)
                 }
             }
         }

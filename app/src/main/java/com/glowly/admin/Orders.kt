@@ -22,7 +22,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -282,6 +284,12 @@ fun OrdersScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var moveOpen by remember { mutableStateOf(false) }
+    var moveErr by remember { mutableStateOf<String?>(null) }
+    var moving by remember { mutableStateOf(false) }
+    var moveNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
 
@@ -428,6 +436,20 @@ fun OrdersScreen(
             item { Spacer(Modifier.height(14.dp)) }
 
             item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        selecting = !selecting
+                        if (!selecting) selected = emptySet()
+                        moveNote = null
+                    }) {
+                        Text(if (selecting) "إلغاء التحديد" else "تحديد", color = Accent, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    moveNote?.let { Text(it, color = Text2, fontSize = 12.sp) }
+                }
+            }
+
+            item {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -460,7 +482,14 @@ fun OrdersScreen(
                             }
                         }
                         items(rows, key = { it.id }) { o ->
-                            OrderRowCard(o) { open = o }
+                            OrderRowCard(
+                                o,
+                                selected = if (selecting) selected.contains(o.id) else null
+                            ) {
+                                if (selecting) {
+                                    selected = if (selected.contains(o.id)) selected - o.id else selected + o.id
+                                } else open = o
+                            }
                         }
                     }
                 }
@@ -490,7 +519,88 @@ fun OrdersScreen(
                 }
             }
         }
+        if (selecting) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Surface)
+                    .border(1.dp, Border, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${selected.size} محدد", color = Text1, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = {
+                        val visible = statuses.flatMap { (k, _) ->
+                            orders.filter { matches(it, k) }.map { it.id }
+                        }.toSet()
+                        selected = if (selected.size == visible.size) emptySet() else visible
+                    }) { Text("تحديد الكل", color = Text2, fontSize = 12.sp) }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (selected.isEmpty() || moving) Faint else Accent)
+                            .clickable(enabled = selected.isNotEmpty() && !moving) { moveOpen = true }
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                    ) { Text(if (moving) "بننقل…" else "انقل إلى", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+
         PullRefreshIndicator(pulling, pullState, Modifier.align(Alignment.TopCenter), contentColor = Accent)
+    }
+
+    if (moveOpen) {
+        val targets = listOf(
+            "shipped" to "الشحن",
+            "packed" to "اتجهز للشحن",
+            "out_for_delivery" to "مع المندوب",
+            "transfer" to "التحويل وصل",
+            "confirmed" to "مؤكد"
+        )
+        AlertDialog(
+            onDismissRequest = { moveOpen = false },
+            title = { Text("انقل ${selected.size} أوردر إلى", color = Text1, fontSize = 16.sp) },
+            text = {
+                Column {
+                    targets.forEach { (k, label) ->
+                        TextButton(onClick = {
+                            moveOpen = false
+                            moving = true
+                            moveErr = null
+                            val ids = selected.toList()
+                            scope.launch {
+                                val acc = store.access
+                                var ok = 0
+                                var failMsg: String? = null
+                                withContext(Dispatchers.IO) {
+                                    ids.forEach { id ->
+                                        runCatching {
+                                            if (acc.isNullOrEmpty()) throw RuntimeException("مفيش جلسة")
+                                            Supabase.patchOrder(acc, id, JSONObject()
+                                                .put("status", k)
+                                                .put("status_note", "نقلتهم اللوحة في ${nowClock()}")
+                                                .put("updated_at", nowIso()))
+                                        }.onSuccess { ok++ }.onFailure { if (failMsg == null) failMsg = it.message }
+                                    }
+                                }
+                                // التحقق من السيرفر: بنقرا الأوردرات تاني بدل ما نفترض إنها اتحفظت
+                                val fresh = runCatching { withContext(Dispatchers.IO) { fetchOrders(store) } }.getOrNull()
+                                if (fresh != null) onChanged(fresh)
+                                moving = false
+                                moveNote = if (failMsg == null) "اتنقل $ok أوردر" else "نجح $ok وفشل ${ids.size - ok}: $failMsg"
+                                moveErr = failMsg
+                                if (failMsg == null) selected = emptySet()
+                            }
+                        }) { Text(label, color = Text1, fontSize = 14.sp) }
+                    }
+                    moveErr?.let { Text(it, color = StLateFg, fontSize = 12.sp, lineHeight = 18.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { moveOpen = false }) { Text("إلغاء", color = Text2) } }
+        )
     }
 }
 
@@ -524,7 +634,7 @@ private fun HeroStat(value: Int, label: String, modifier: Modifier = Modifier, o
 }
 
 @Composable
-private fun OrderRowCard(o: OrderRow, onOpen: () -> Unit) {
+private fun OrderRowCard(o: OrderRow, selected: Boolean? = null, onOpen: () -> Unit) {
     AppCard(
         Modifier.fillMaxWidth().padding(top = 10.dp),
         shape = RoundedCornerShape(28.dp),
@@ -535,6 +645,17 @@ private fun OrderRowCard(o: OrderRow, onOpen: () -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selected != null) {
+                Box(
+                    Modifier.size(22.dp)
+                        .background(if (selected) Accent else Color.Transparent, CircleShape)
+                        .border(1.5.dp, if (selected) Accent else Faint, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+            }
             Box(Modifier.size(36.dp).background(Surface2, CircleShape), contentAlignment = Alignment.Center) {
                 Text(firstLetter(o.name), color = Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }

@@ -83,6 +83,7 @@ fun MoreScreen(store: SessionStore, onLogout: () -> Unit, onOpen: (String) -> Un
         MoreItem("رسائل واتساب الجاهزة", Icons.Outlined.ChatBubbleOutline, sub = "عدّلي نص الرسايل") { onOpen("wa") },
         MoreItem("بيانات المتجر", Icons.Outlined.Storefront, sub = "اللينك والأرقام") { onOpen("store") },
         MoreItem("الأقسام", Icons.Outlined.Tune, sub = "أقسام المتجر — تعديل وإضافة") { onOpen("categories") },
+        MoreItem("قايمة الشحن (البريد)", Icons.Outlined.LocalShipping, sub = "بيانات كل شحنة ورقم البوليصة") { onOpen("shipprep") },
         MoreItem("المظهر", Icons.Outlined.DarkMode, sub = "ليلي/نهاري ولون وخط") { onOpen("appearance") },
         MoreItem("المساعدة والدعم", Icons.Outlined.HelpOutline, sub = "أسئلة شائعة وكلّميني") { onOpen("help") },
         MoreItem("عن التطبيق", Icons.Outlined.Info, sub = "الإصدار ${BuildConfig.VERSION_NAME}") { showAbout = true }

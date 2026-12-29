@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Glowly" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#EDF4F0</item>
+        <item name="android:statusBarColor">#FBF0EA</item>
         <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowBackground">#EDF4F0</item>
+        <item name="android:windowBackground">#FBF0EA</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
 
     <style name="Theme.Glowly.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#EDF4F0</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+        <item name="windowSplashScreenBackground">#FBF0EA</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark_img</item>
         <item name="postSplashScreenTheme">@style/Theme.Glowly</item>
     </style>
 </resources>
