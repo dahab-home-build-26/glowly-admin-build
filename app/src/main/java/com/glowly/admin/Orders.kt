@@ -1,0 +1,559 @@
+package com.glowly.admin
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+// ---------- مساعدات بيانات الطلب ----------
+
+internal fun orderCreated(o: OrderRow): OffsetDateTime? {
+    val raw = o.json.s("created_at")
+    if (raw.isBlank()) return null
+    return runCatching { OffsetDateTime.parse(raw) }.getOrNull()
+}
+
+/** تاريخ الأوردر الحقيقي: order_date ← booking_date فقط. مفيش رجوع لتاريخ التسجيل. */
+internal fun orderRealRaw(o: OrderRow): String =
+    o.json.s("order_date").ifBlank { o.json.s("booking_date") }
+
+internal fun orderRealDate(o: OrderRow): OffsetDateTime? {
+    val raw = orderRealRaw(o)
+    if (raw.isBlank()) return null
+    return runCatching { OffsetDateTime.parse(raw) }
+        .recoverCatching {
+            java.time.LocalDate.parse(raw.take(10)).atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime()
+        }
+        .recoverCatching {
+            java.time.LocalDateTime.parse(raw.take(19)).atZone(ZoneId.systemDefault()).toOffsetDateTime()
+        }
+        .getOrNull()
+}
+
+internal fun arDate(d: java.time.LocalDate, withYear: Boolean = true): String =
+    d.format(
+        java.time.format.DateTimeFormatter.ofPattern(
+            if (withYear) "d MMMM yyyy" else "d MMMM",
+            java.util.Locale.forLanguageTag("ar-EG-u-nu-latn")
+        )
+    )
+
+/** «السبت ٣ يناير» — اسم اليوم بالعربي مع التاريخ. */
+internal fun arDayDate(d: java.time.LocalDate, withYear: Boolean = false): String =
+    d.format(
+        java.time.format.DateTimeFormatter.ofPattern(
+            if (withYear) "EEEE d MMMM yyyy" else "EEEE d MMMM",
+            java.util.Locale.forLanguageTag("ar-EG-u-nu-latn")
+        )
+    )
+
+internal fun orderDateShort(o: OrderRow): String {
+    val d = orderRealDate(o) ?: return "غير مسجل"
+    val ld = d.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
+    val now = java.time.LocalDate.now()
+    return when {
+        ld == now -> "النهاردة"
+        ld == now.minusDays(1) -> "امبارح"
+        ld.year != now.year -> arDate(ld, true)
+        else -> arDate(ld, false)
+    }
+}
+
+internal fun ageText(o: OrderRow): String {
+    val t = orderCreated(o) ?: return ""
+    val d = Duration.between(t, OffsetDateTime.now())
+    val m = d.toMinutes()
+    val hours = m / 60
+    val days = m / 1440
+    return when {
+        m < 1 -> "دلوقتي"
+        m < 60 -> "من $m دقيقة"
+        hours == 1L -> "من ساعة"
+        hours == 2L -> "من ساعتين"
+        hours < 24 -> "من $hours ساعات"
+        days == 1L -> "من يوم"
+        days == 2L -> "من يومين"
+        days <= 10 -> "من $days أيام"
+        else -> "من $days يوم"
+    }
+}
+
+internal fun itemsSummary(o: OrderRow): String {
+    val raw = o.json.s("items_json").ifBlank { o.json.s("items") }
+    if (raw.isBlank()) return ""
+    return runCatching {
+        if (raw.trimStart().startsWith("[")) {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val it = arr.optJSONObject(i) ?: return@mapNotNull null
+                val n = it.s("name").ifBlank { it.s("title") }
+                val q = it.optInt("qty", it.optInt("quantity", 1))
+                if (n.isBlank()) null else if (q > 1) "$n ×$q" else n
+            }.joinToString(" + ")
+        } else raw
+    }.getOrDefault(raw)
+}
+
+internal fun isGift(o: OrderRow): Boolean =
+    o.json.optBoolean("gift", false) || o.json.optBoolean("is_gift", false)
+
+internal fun isPaid(o: OrderRow): Boolean {
+    val mode = o.json.s("pay_mode").lowercase()
+    if (mode.contains("cod") || mode.contains("cash") || mode.contains("delivery")) return false
+    if (mode.contains("paid") || mode.contains("transfer") || mode.contains("card")) return true
+    val rest = o.json.optDouble("rest", 0.0)
+    val upfront = o.json.optDouble("upfront", 0.0)
+    if (rest > 0) return false
+    return upfront > 0
+}
+
+/** المدفوع فعليًا: الأوردر المتسلم = الإجمالي، وغيره = المقدم. (زي ميوز) */
+internal fun orderPaid(o: OrderRow): Double {
+    val total = o.total.toDoubleOrNull() ?: 0.0
+    if (o.status.equals("delivered", true)) return total
+    val j = o.json
+    val up = when {
+        j.has("paid_amount") && !j.isNull("paid_amount") -> j.optDouble("paid_amount", 0.0)
+        j.has("deposit_amount") && !j.isNull("deposit_amount") -> j.optDouble("deposit_amount", 0.0)
+        j.has("upfront") && !j.isNull("upfront") -> j.optDouble("upfront", 0.0)
+        j.has("deposit") && !j.isNull("deposit") -> j.optDouble("deposit", 0.0)
+        else -> 0.0
+    }
+    return if (up.isNaN()) 0.0 else up
+}
+
+data class OrderMoney(val revenue: Double, val cost: Double?, val margin: Double?)
+
+/** cost=null يعني فيه صنف من غير تكلفة → الهامش غير محسوب (N-47) */
+internal fun orderMoney(o: OrderRow, costs: Map<String, Double>): OrderMoney {
+    val revenue = orderPaid(o)
+    val items = o.json.s("items_json").ifBlank { o.json.s("items") }
+    val arr = runCatching { org.json.JSONArray(items) }.getOrNull()
+        ?: return OrderMoney(revenue, null, null)
+    var cost = 0.0
+    var missing = false
+    for (i in 0 until arr.length()) {
+        val it = arr.optJSONObject(i) ?: continue
+        val pid = it.s("id")
+        val qty = it.optInt("qty", it.optInt("quantity", 1))
+        val c = costs[pid]
+        if (c == null) missing = true else cost += c * qty
+    }
+    return if (missing) OrderMoney(revenue, null, null) else OrderMoney(revenue, cost, revenue - cost)
+}
+
+internal fun isCanceled(o: OrderRow): Boolean =
+    o.status.lowercase() in listOf("canceled", "cancelled", "cancel", "ملغي")
+
+/** آخر تحديث للأوردر — ميوز بيحسب «النهاردة» و«الشهر» منه. */
+internal fun orderUpdated(o: OrderRow): java.time.OffsetDateTime? {
+    val raw = o.json.s("updated_at").ifBlank { o.json.s("created_at") }
+    if (raw.isBlank()) return null
+    return runCatching { java.time.OffsetDateTime.parse(raw) }
+        .recoverCatching {
+            java.time.LocalDateTime.parse(raw).atZone(java.time.ZoneId.systemDefault()).toOffsetDateTime()
+        }
+        .recoverCatching {
+            java.time.LocalDate.parse(raw.take(10)).atStartOfDay(java.time.ZoneId.systemDefault()).toOffsetDateTime()
+        }
+        .getOrNull()
+}
+
+internal fun isLate(o: OrderRow): Boolean {
+    if (o.status.lowercase() in listOf("delivered", "canceled", "cancelled", "cancel")) return false
+    val t = orderCreated(o) ?: return false
+    return Duration.between(t, OffsetDateTime.now()).toHours() >= 72
+}
+
+internal enum class OrderBucket(val key: String, val label: String) {
+    LATE("late", "متأخر"),
+    NEW("new", "جديد"),
+    PREP("prep", "بيتجهز"),
+    WAIT("wait", "مستني شحن"),
+    SHIPPED("shipped", "اتشحن"),
+    DONE("done", "اتسلم"),
+    CANCELED("canceled", "ملغية"),
+    OTHER("other", "حالات تانية")
+}
+
+internal fun bucketOf(o: OrderRow): OrderBucket? {
+    if (isCanceled(o)) return OrderBucket.CANCELED
+    if (isLate(o)) return OrderBucket.LATE
+    return when (o.status.trim().lowercase()) {
+        "new", "جديد" -> OrderBucket.NEW
+        "confirmed", "confirmed_order", "prepared", "preparing", "processing", "مؤكد", "بيتجهز" -> OrderBucket.PREP
+        "packed", "packaging", "transfer", "ready", "ready_to_ship", "مستني شحن" -> OrderBucket.WAIT
+        "shipped", "courier", "with_courier", "out_for_delivery", "in_transit", "اتشحن" -> OrderBucket.SHIPPED
+        "delivered", "done", "completed", "اتسلم" -> OrderBucket.DONE
+        "canceled", "cancelled", "cancel", "ملغي", "ملغية" -> OrderBucket.CANCELED
+        else -> OrderBucket.OTHER
+    }
+}
+
+/** قالب واتساب حسب حالة الأوردر — الحالة الغامضة بترجع null (واتساب من غير نص جاهز). */
+internal fun waKindFor(status: String): String? = when (status.trim().lowercase()) {
+    // التجهيز والتحزيم لسه قبل الشحن → رسالة التأكيد
+    "new", "جديد", "confirmed", "confirmed_order", "prepared", "preparing", "processing",
+    "packed", "packaging", "ready", "ready_to_ship", "مؤكد", "بيتجهز", "مستني شحن" -> "confirm"
+    // الشحن يبدأ من «اتشحن» بس
+    "shipped", "courier", "with_courier", "out_for_delivery", "in_transit", "transfer", "اتشحن" -> "ship"
+    "delivered", "done", "completed", "اتسلم" -> "deliver"
+    else -> null
+}
+
+/** مكسب الأوردر: manual_profit ← (الإجمالي − تكلفة البنود − الشحن) ← غير محسوب. */
+internal fun orderProfit(o: OrderRow, costs: Map<String, Double>): Double? {
+    val manual = runCatching {
+        if (o.json.has("manual_profit") && !o.json.isNull("manual_profit")) o.json.optDouble("manual_profit") else null
+    }.getOrNull()
+    if (manual != null) return manual
+    val cost = orderMoney(o, costs).cost ?: return null
+    val total = o.total.toDoubleOrNull() ?: 0.0
+    val ship = runCatching { o.json.optDouble("ship_cost", 0.0) }.getOrDefault(0.0)
+    return total - cost - ship
+}
+
+private data class NextStep(val label: String, val toStatus: String)
+
+private fun nextStepOf(o: OrderRow): NextStep? = when (o.status.lowercase()) {
+    "new" -> NextStep("تأكيد الطلب", "confirmed")
+    "confirmed" -> NextStep("ابدئي التجهيز", "packed")
+    "packed", "transfer" -> NextStep("اشحنيه", "shipped")
+    else -> null
+}
+
+// ---------- الشاشة ----------
+
+@OptIn(androidx.compose.material.ExperimentalMaterialApi::class)
+@Composable
+fun OrdersScreen(
+    store: SessionStore,
+    orders: List<OrderRow>,
+    loading: Boolean,
+    error: String?,
+    costs: Map<String, Double> = emptyMap(),
+    onRefresh: () -> Unit = {},
+    onChanged: (List<OrderRow>) -> Unit
+) {
+    var open by remember { mutableStateOf<OrderRow?>(null) }
+    val pendingRef by Nav.openRef.collectAsState()
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+
+    LaunchedEffect(pendingRef, orders) {
+        val ref = pendingRef
+        if (ref != null && orders.isNotEmpty()) {
+            orders.firstOrNull { it.ref == ref }?.let { open = it }
+            Nav.openRef.value = null
+        }
+    }
+
+    val current = open
+    LaunchedEffect(current) { Nav.detailOpen.value = current != null }
+    DisposableEffect(Unit) { onDispose { Nav.detailOpen.value = false } }
+    if (current != null) {
+        OrderDetailScreen(
+            order = current,
+            store = store,
+            costs = costs,
+            onBack = { open = null },
+            onChanged = { newStatus ->
+                onChanged(orders.map { if (it.id == current.id) it.copy(status = newStatus) else it })
+                open = current.copy(status = newStatus)
+            }
+        )
+        return
+    }
+
+    val statuses = listOf(
+        "new" to "جديد",
+        "confirmed" to "مؤكد",
+        "prepared" to "اتجهز للشحن",
+        "shipped" to "اتشحن",
+        "courier" to "مع المندوب",
+        "delivered" to "اتسلم",
+        "cancelled" to "ملغي"
+    )
+    // نفس تصنيف التاب (bucketOf) — مفيش قايمة حالات تانية
+    fun matches(o: OrderRow, key: String): Boolean = when (key) {
+        "new" -> bucketOf(o) == OrderBucket.NEW
+        "confirmed" -> bucketOf(o) == OrderBucket.PREP
+        "prepared" -> bucketOf(o) == OrderBucket.WAIT
+        "shipped" -> o.status.trim().lowercase() in listOf("shipped", "in_transit")
+        "courier" -> o.status.trim().lowercase() in listOf("courier", "with_courier", "out_for_delivery")
+        "delivered" -> bucketOf(o) == OrderBucket.DONE
+        "cancelled" -> isCanceled(o)
+        else -> false
+    }
+
+    val active = orders.filter { !isCanceled(it) && !it.status.equals("delivered", true) }
+    val count = { k: String -> orders.count { matches(it, k) } }
+    val waitingShip = count("confirmed") + count("prepared")
+
+    var pulling by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) { if (!loading) pulling = false }
+    val pullState = rememberPullRefreshState(
+        refreshing = pulling,
+        onRefresh = { pulling = true; onRefresh() }
+    )
+
+    Box(Modifier.fillMaxSize().pullRefresh(pullState)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)
+        ) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("الأوردرات", color = Text1, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${todayDateLine()} · ${nowClock()}",
+                            color = Text2, fontSize = 12.sp, maxLines = 1, softWrap = false
+                        )
+                    }
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp)).background(Surface)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("${active.size} طلب شغال", color = Text2, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.size(40.dp).background(Surface, CircleShape)
+                            .border(1.dp, AccentSoft, CircleShape)
+                            .clickable { onRefresh() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(MuseIcons.cloud, "تحديث", tint = Text2, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.size(40.dp).background(Surface, CircleShape)
+                            .border(1.dp, AccentSoft, CircleShape)
+                            .clickable { searchOpen = !searchOpen },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(MuseIcons.search, "بحث", tint = Text2, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(16.dp)) }
+
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(Color(0xFFF8E4DF), Color(0xFFF0CFC8), Color(0xFFEBC4BB))
+                            )
+                        )
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(104.dp).background(
+                            androidx.compose.ui.graphics.Brush.radialGradient(
+                                listOf(Color(0xFFE3BE7E), Color(0xFFC79A5B)),
+                                center = androidx.compose.ui.geometry.Offset(120f, 90f), radius = 300f
+                            ),
+                            CircleShape
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("$waitingShip", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                            Text("مستنية شحن", color = Color.White.copy(alpha = 0.92f), fontSize = 10.sp)
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            HeroStat(count("new"), "جديد", Modifier.weight(1f)) { filter = "new" }
+                            HeroStat(count("prepared"), "اتجهز", Modifier.weight(1f)) { filter = "prepared" }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            HeroStat(count("shipped"), "اتشحن", Modifier.weight(1f)) { filter = "shipped" }
+                            HeroStat(count("courier"), "مع المندوب", Modifier.weight(1f)) { filter = "courier" }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(14.dp)) }
+
+            item {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OrderChip("الكل", filter == null || filter == "all") { filter = "all" }
+                    statuses.forEach { (k, label) ->
+                        OrderChip(label, filter == k) { filter = k }
+                    }
+                }
+            }
+
+            statuses.forEach { (key, label) ->
+                if (filter == null || filter == "all" || filter == key) {
+                    val rows = orders.filter { matches(it, key) }
+                        .sortedByDescending { orderCreated(it)?.toInstant()?.toEpochMilli() ?: 0L }
+                    if (rows.isNotEmpty()) {
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 20.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, color = Text1, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(999.dp)).background(Surface)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("${rows.size}", color = Text2, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                        items(rows, key = { it.id }) { o ->
+                            OrderRowCard(o) { open = o }
+                        }
+                    }
+                }
+            }
+
+            if (orders.isEmpty()) {
+                item {
+                    if (error != null) {
+                        Spacer(Modifier.height(24.dp))
+                        AppCard(Modifier.fillMaxWidth()) {
+                            Text("مش قادرين نجيب الأوردرات", color = Text1, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("النت قطع أو السيرفر مش رادّ — القايمة مش معروضة عشان ما تبقاش ناقصة.", color = Text2, fontSize = 12.5.sp, lineHeight = 19.sp)
+                            Spacer(Modifier.height(12.dp))
+                            Box(
+                                Modifier.clip(RoundedCornerShape(999.dp)).background(Accent)
+                                    .clickable { onChanged(orders) }
+                                    .padding(horizontal = 18.dp, vertical = 9.dp)
+                            ) { Text("جربي تاني", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    } else {
+                        Text(
+                            "لسه مفيش أوردرات", color = Text2, fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().padding(top = 40.dp), textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+        PullRefreshIndicator(pulling, pullState, Modifier.align(Alignment.TopCenter), contentColor = Accent)
+    }
+}
+
+@Composable
+private fun OrderChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(999.dp))
+            .background(if (on) Accent else Surface)
+            .border(1.dp, if (on) Accent else Border, RoundedCornerShape(999.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 15.dp, vertical = 8.dp)
+    ) {
+        Text(
+            label, color = if (on) Color.White else Text2, fontSize = 12.sp,
+            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun HeroStat(value: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp)).background(Surface.copy(alpha = 0.65f))
+            .clickable { onClick() }
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("$value", color = Text1, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Text2, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun OrderRowCard(o: OrderRow, onOpen: () -> Unit) {
+    AppCard(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        shape = RoundedCornerShape(28.dp),
+        padding = 0.dp,
+        onClick = onOpen
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(36.dp).background(Surface2, CircleShape), contentAlignment = Alignment.Center) {
+                Text(firstLetter(o.name), color = Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(o.name, color = Text1, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(
+                    itemsSummary(o) + " · " + o.ref,
+                    color = Text3, fontSize = 11.5.sp, maxLines = 1
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    if (o.total.isBlank()) "—" else num(o.total.toDoubleOrNull() ?: 0.0),
+                    color = Text1, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(orderDateShort(o).ifBlank { ageText(o) }, color = Text3, fontSize = 10.5.sp)
+            }
+        }
+    }
+}

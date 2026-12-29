@@ -1,0 +1,94 @@
+<!doctype html><html dir="rtl"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;overflow:hidden;background:#EDF4F0;font-family:'IBM Plex Sans Arabic',sans-serif;color:#14332E;padding:40px 40px}
+.head{display:flex;align-items:baseline;gap:14px;margin-bottom:28px}
+.head h1{font-size:30px;font-weight:700}
+.head span{font-size:15px;color:#587068}
+.row{display:flex;gap:38px;align-items:flex-start}
+.col{display:flex;flex-direction:column;align-items:center;gap:14px}
+.cap{font-size:13px;color:#587068}
+.bigicon{width:300px;height:300px;border-radius:68px;overflow:hidden;box-shadow:0 26px 60px rgba(11,122,103,.28)}
+.bigicon img{width:100%;height:100%;display:block}
+.phone{width:285px;height:600px;border-radius:44px;background:#fff;border:10px solid #10201C;overflow:hidden;position:relative;box-shadow:0 26px 60px rgba(20,51,46,.18)}
+.pbg{position:absolute;inset:0;background:linear-gradient(180deg,#DDEAE3 0%,#EDF4F0 60%)}
+.status{position:absolute;top:0;left:0;right:0;height:34px;display:flex;justify-content:space-between;align-items:center;padding:0 18px;font-size:11px;color:#14332E;font-weight:600}
+.grid{position:absolute;top:66px;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:16px 14px;padding:0 18px}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px}
+.app .ic{width:48px;height:48px;border-radius:16px;box-shadow:0 4px 10px rgba(20,51,46,.12)}
+.app .nm{font-size:9px;color:#14332E;opacity:.85}
+.app.ours .ic{border-radius:16px;overflow:hidden;outline:2px solid #E8833A;outline-offset:2px}
+.app.ours .ic img{width:100%;height:100%;display:block}
+.dock{position:absolute;bottom:14px;left:12px;right:12px;height:74px;border-radius:26px;background:rgba(255,255,255,.62);display:flex;align-items:center;justify-content:space-around;padding:0 12px}
+.dock .ic{width:46px;height:46px;border-radius:15px}
+.splash{position:absolute;inset:-1px;background:#EDF4F0;border-radius:34px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.circle{width:138px;height:138px;border-radius:69px;background:#DDEAE3;display:grid;place-items:center}
+.circle img{width:96px;height:96px}
+.sname{margin-top:18px;font-size:24px;font-weight:700;color:#14332E}
+.stag{margin-top:4px;font-size:12px;color:#587068}
+.swatch{display:flex;gap:10px;margin-top:6px}
+.sw{width:44px;height:44px;border-radius:12px;border:1px solid rgba(20,51,46,.08)}
+.legend{display:flex;flex-direction:column;gap:10px;width:212px;flex:none}
+.legend .item{display:flex;gap:10px;align-items:center;background:#fff;border-radius:16px;padding:12px 12px;box-shadow:0 6px 18px rgba(20,51,46,.06)}
+.legend .dot{width:30px;height:30px;border-radius:10px;flex:none}
+.legend b{font-size:14px;font-weight:600;display:block;white-space:nowrap}
+.legend small{font-size:11px;color:#587068;direction:ltr;display:block;white-space:nowrap}
+</style></head><body>
+<div class="head"><h1>جلوي — الهوية من برا</h1><span>أيقونة التطبيق · شاشة البداية</span></div>
+<div class="row">
+  <div class="col">
+    <div class="bigicon"><img src="mark-1024.png"></div>
+    <div class="cap">أيقونة التطبيق · 512</div>
+    <div class="swatch">
+      <div class="sw" style="background:#0E8A72"></div>
+      <div class="sw" style="background:#0A5C4E"></div>
+      <div class="sw" style="background:#EAF7F1"></div>
+      <div class="sw" style="background:#F2A65A"></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="phone">
+      <div class="pbg"></div>
+      <div class="status"><span>9:41</span><span>5G ▮▮▮</span></div>
+      <div class="grid">
+        <div class="app"><div class="ic" style="background:#E9E2F7"></div><div class="nm">صور</div></div>
+        <div class="app"><div class="ic" style="background:#DDEAE3"></div><div class="nm">واتساب</div></div>
+        <div class="app"><div class="ic" style="background:#FBE7D6"></div><div class="nm">انستجرام</div></div>
+        <div class="app ours"><div class="ic"><img src="mark-512.png"></div><div class="nm">جلوي</div></div>
+        <div class="app"><div class="ic" style="background:#DCE7E1"></div><div class="nm">تيك توك</div></div>
+        <div class="app"><div class="ic" style="background:#EFE7DE"></div><div class="nm">بريد</div></div>
+        <div class="app"><div class="ic" style="background:#E3EEF9"></div><div class="nm">خرائط</div></div>
+        <div class="app"><div class="ic" style="background:#F7E6E2"></div><div class="nm">ساعة</div></div>
+      </div>
+      <div class="dock">
+        <div class="ic" style="background:#DDEAE3"></div>
+        <div class="ic" style="background:#E9E2F7"></div>
+        <div class="ic" style="background:#FBE7D6"></div>
+        <div class="ic" style="background:#DCE7E1"></div>
+      </div>
+    </div>
+    <div class="cap">على شاشة الموبايل بين التطبيقات</div>
+  </div>
+
+  <div class="col">
+    <div class="phone" style="background:#EDF4F0">
+      <div class="splash">
+        <div class="circle"><img src="splash-432.png"></div>
+        <div class="sname">جلوي</div>
+        <div class="stag">إدارة متجرك بهدوء</div>
+      </div>
+    </div>
+    <div class="cap">شاشة البداية</div>
+  </div>
+
+  <div class="legend">
+    <div class="item"><div class="dot" style="background:#0E8A72"></div><div><b>تدرّج الأيقونة</b><small>#0E8A72 → #0A5C4E</small></div></div>
+    <div class="item"><div class="dot" style="background:#EAF7F1"></div><div><b>حرف G</b><small>#EAF7F1</small></div></div>
+    <div class="item"><div class="dot" style="background:#F2A65A"></div><div><b>الشرارة</b><small>#F2A65A</small></div></div>
+    <div class="item"><div class="dot" style="background:#EDF4F0"></div><div><b>خلفية البداية</b><small>#EDF4F0</small></div></div>
+    <div class="item"><div class="dot" style="background:#0B7A67"></div><div><b>علامة البداية</b><small>#0B7A67</small></div></div>
+  </div>
+</div>
+</body></html>
