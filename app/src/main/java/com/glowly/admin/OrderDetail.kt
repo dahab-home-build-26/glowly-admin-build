@@ -159,6 +159,7 @@ fun OrderDetailScreen(
         first.ifBlank { o.json.s("eye_photo_url") }
             .ifBlank { o.json.s("customer_photo") }
     }.getOrDefault("")
+    val eyePhoto = runCatching { o.json.s("eye_photo_url") }.getOrDefault("")
     val extraPhones = runCatching {
         val a = o.json.optJSONArray("extra_phones")
         if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
@@ -206,6 +207,7 @@ fun OrderDetailScreen(
         }
     }.getOrDefault("")
     var customerPhotoUrl by remember(order.id) { mutableStateOf("") }
+    var eyePhotoUrl by remember(order.id) { mutableStateOf("") }
     var transferUrl by remember(order.id) { mutableStateOf("") }
     LaunchedEffect(order.id, store?.access) {
         val acc = store?.access
@@ -231,7 +233,9 @@ fun OrderDetailScreen(
             }
             return sign(path)
         }
-        customerPhotoUrl = resolve(customerPhoto).ifBlank { sign("orders/${o.id}/eye.jpg") }
+        customerPhotoUrl = resolve(customerPhoto)
+        // خانة العين بتاخد eye_photo_url بس — مفيش اسكرين شات واتساب مكانها
+        eyePhotoUrl = resolve(eyePhoto).ifBlank { sign("orders/${o.id}/eye.jpg") }
         transferUrl = resolve(transferPhoto).ifBlank { sign("orders/${o.id}/proof.jpg") }
     }
     var expFrom by remember(order.id) { mutableStateOf(o.json.s("expected_from").take(10)) }
@@ -274,7 +278,7 @@ fun OrderDetailScreen(
             if (kind == "proof") proofBusy = false else eyeBusy = false
             res.fold(
                 onSuccess = { url ->
-                    if (kind == "proof") transferUrl = url else customerPhotoUrl = url
+                    if (kind == "proof") transferUrl = url else eyePhotoUrl = url
                     Toast.makeText(ctx, "الصورة اترفعت", Toast.LENGTH_SHORT).show()
                     onChanged(o.id)
                 },
@@ -690,7 +694,7 @@ fun OrderDetailScreen(
             item {
                 PhotoUploadCard(
                     title = "صورة العين",
-                    url = customerPhotoUrl,
+                    url = eyePhotoUrl,
                     busy = eyeBusy,
                     error = eyeErr,
                     onPick = { pickEye.launch("image/*") },
