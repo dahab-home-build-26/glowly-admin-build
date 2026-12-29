@@ -168,6 +168,20 @@ internal fun orderPaid(o: OrderRow): Double {
 data class OrderMoney(val revenue: Double, val cost: Double?, val margin: Double?)
 
 /** cost=null يعني فيه صنف من غير تكلفة → الهامش غير محسوب (N-47) */
+/** سلسلة الاسم: النوع بيتحدد من نص الأوردر — استانلس 140، نحاس 95، وغير كده 95 */
+private fun nameNecklaceCost(o: OrderRow, costs: Map<String, Double>): Double {
+    val text = listOf(
+        o.json.s("custom_note"),
+        o.json.s("notes"),
+        o.json.s("note"),
+        o.json.s("engraving_name"),
+        o.json.optJSONObject("custom")?.toString().orEmpty()
+    ).joinToString(" ")
+    val stainless = listOf("استانلس", "ستانلس", "ستيل", "stainless").any { text.contains(it) }
+    return if (stainless) (costs["name-necklace-stainless"] ?: 140.0)
+    else (costs["name-necklace"] ?: 95.0)
+}
+
 internal fun orderMoney(o: OrderRow, costs: Map<String, Double>): OrderMoney {
     val revenue = orderPaid(o)
     val items = o.json.s("items_json").ifBlank { o.json.s("items") }
@@ -178,8 +192,16 @@ internal fun orderMoney(o: OrderRow, costs: Map<String, Double>): OrderMoney {
     for (i in 0 until arr.length()) {
         val it = arr.optJSONObject(i) ?: continue
         val pid = it.s("id")
+        val nm = it.s("name").ifBlank { it.s("title") }
         val qty = it.optInt("qty", it.optInt("quantity", 1))
-        val c = costs[pid]
+        // التكلفة: بالـslug، وبعده بالاسم العربي زي ما هو، وبعده بحث جزئي (البريسليت مسجلين بالاسم)
+        val isNameNecklace = pid == "name-necklace" || nm.contains("سلسلة اسم") || nm.contains("سلسلة الاسم")
+        val c = if (isNameNecklace) nameNecklaceCost(o, costs) else costs[pid]
+            ?: costs.entries.firstOrNull { (k, _) -> nm.isNotBlank() && k.trim() == nm.trim() }?.value
+            ?: costs.entries.firstOrNull { (k, _) ->
+                nm.isNotBlank() && k.length > 3 &&
+                    (k.contains(nm.trim()) || nm.trim().contains(k.trim()))
+            }?.value
         if (c == null) missing = true else cost += c * qty
     }
     return if (missing) OrderMoney(revenue, null, null) else OrderMoney(revenue, cost, revenue - cost)
