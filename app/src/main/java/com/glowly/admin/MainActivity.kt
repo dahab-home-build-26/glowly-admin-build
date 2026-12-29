@@ -396,6 +396,7 @@ fun GlowlyApp(activity: FragmentActivity) {
                             "categories" -> CategoriesScreen(store, products) { overlay = null }
                             "shipprep" -> ShipPrepScreen(store, orders, onChanged = { orders = it }) { overlay = null }
                             "govprices" -> GovPricesScreen(store, orders) { overlay = null }
+                            "netdiag" -> NetDiagScreen { overlay = null }
                             "customers" -> CustomersScreen(orders, loading) { c -> openCustomer = c }
                             "more" -> MoreScreen(store, onLogout = { store.clear(); screen = "login" }, onOpen = { overlay = it })
                             else -> OrdersScreen(
@@ -587,10 +588,17 @@ fun LockScreen(activity: FragmentActivity, onUnlock: () -> Unit, onPassword: () 
 
 @Composable
 fun LoginScreen(store: SessionStore, onDone: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var email by remember { mutableStateOf(store.email ?: "") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showDiag by remember { mutableStateOf(false) }
+
+    if (showDiag) {
+        NetDiagScreen(onBack = { showDiag = false })
+        return
+    }
 
     Column(
         Modifier.fillMaxSize().padding(24.dp),
@@ -636,7 +644,18 @@ fun LoginScreen(store: SessionStore, onDone: () -> Unit) {
                         store.email = email.trim()
                         onDone()
                     } catch (e: Exception) {
-                        error = "مش قادر أدخّلك: " + (e.message ?: "")
+                        val msg = (e.message ?: "").lowercase()
+                        val netIssue = e is java.net.UnknownHostException ||
+                            msg.contains("hostname") || msg.contains("unable to resolve") ||
+                            msg.contains("no address associated") || msg.contains("failed to connect") ||
+                            msg.contains("timeout") || msg.contains("timed out")
+                        if (netIssue) {
+                            // مشكلة شبكة/DNS — نعرض التشخيص بدل ما نقفل أو نلفّ وندور
+                            Diag.record(ctx, "login:network", e)
+                            showDiag = true
+                        } else {
+                            error = "مش قادر أدخّلك: " + (e.message ?: "")
+                        }
                     } finally {
                         busy = false
                     }

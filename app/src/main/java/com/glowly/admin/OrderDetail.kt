@@ -317,6 +317,7 @@ fun OrderDetailScreen(
     var shipBusy by remember { mutableStateOf(false) }
     var shipErr by remember { mutableStateOf("") }
     var editOpen by remember { mutableStateOf(false) }
+    var cropOpen by remember { mutableStateOf(false) }
     var editedRow by remember(order.id) { mutableStateOf<OrderRow?>(null) }
 
     fun patchStatus(to: String, onDone: () -> Unit) {
@@ -367,6 +368,22 @@ fun OrderDetailScreen(
                 }
             }
         }
+        if (cropOpen) {
+            val src = eyePhotoUrl.ifBlank { customerPhotoUrl }
+            if (src.isBlank()) {
+                cropOpen = false
+                Toast.makeText(ctx, "ارفعي صورة العين الأول", Toast.LENGTH_SHORT).show()
+            } else {
+                EyeCropDialog(
+                    orderId = o.id,
+                    sourceUrl = src,
+                    store = store,
+                    onSaved = { onChanged(o.ref) },
+                    onClose = { cropOpen = false }
+                )
+            }
+        }
+
         if (editOpen) {
             OrderEditDialog(
                 order = editedRow ?: o,
@@ -509,6 +526,10 @@ fun OrderDetailScreen(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false }
                         ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("اقص صورة العين", color = Text1, fontSize = 14.sp) },
+                                onClick = { menuOpen = false; cropOpen = true }
+                            )
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("تعديل الأوردر", color = Text1, fontSize = 14.sp) },
                                 onClick = { menuOpen = false; editOpen = true }

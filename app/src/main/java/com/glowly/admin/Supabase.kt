@@ -349,6 +349,50 @@ object Supabase {
     }
 
     /** تصنيفات المتجر من الجدول — مفيش أسماء مخترعة (N-50). */
+    /** تنزيل بايتات (صور) من رابط — بيرجع null لو فشل */
+    fun fetchBytes(url: String): ByteArray? = runCatching {
+        val req = Request.Builder().url(url).get().build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return null
+            res.body?.bytes()
+        }
+    }.getOrNull()
+
+    /** تشخيص شبكة: بيحلّل اسم السيرفر ويجرّب اتصال فعلي ويرجّع تقرير بالعربي */
+    fun diag(): String {
+        val host = URL.removePrefix("https://").removePrefix("http://").trimEnd('/')
+        val sb = StringBuilder()
+        sb.appendLine("السيرفر: $host")
+        val t0 = System.currentTimeMillis()
+        val addresses = runCatching { java.net.InetAddress.getAllByName(host).joinToString(", ") { it.hostAddress ?: "?" } }
+        val resolveMs = System.currentTimeMillis() - t0
+        addresses.fold(
+            onSuccess = { sb.appendLine("تحليل الاسم: نجح في ${resolveMs}ms → $it") },
+            onFailure = { e ->
+                sb.appendLine("تحليل الاسم: فشل في ${resolveMs}ms — ${e.javaClass.simpleName}: ${e.message}")
+                sb.appendLine("يعني الشبكة اللي عليها الموبايل مش لاقية اسم السيرفر (DNS). جرّبي داتا الموبايل أو شبكة تانية.")
+                return sb.toString().trim()
+            }
+        )
+        val t1 = System.currentTimeMillis()
+        runCatching {
+            val req = Request.Builder()
+                .url("$URL/rest/v1/glowly_settings?select=key&limit=1")
+                .addHeader("apikey", ANON)
+                .get().build()
+            http.newCall(req).execute().use { res -> res.code }
+        }.fold(
+            onSuccess = { code ->
+                sb.appendLine("اتصال بالسيرفر: نجح في ${System.currentTimeMillis() - t1}ms — كود $code")
+                sb.appendLine(if (code in 200..499) "الشبكة سليمة." else "السيرفر رد بكود غير متوقع.")
+            },
+            onFailure = { e ->
+                sb.appendLine("اتصال بالسيرفر: فشل في ${System.currentTimeMillis() - t1}ms — ${e.javaClass.simpleName}: ${e.message}")
+            }
+        )
+        return sb.toString().trim()
+    }
+
     /** قراءة إعداد نصي من glowly_settings (نفس مصدر السايت) */
     fun setting(access: String, key: String): String? {
         val req = Request.Builder()
