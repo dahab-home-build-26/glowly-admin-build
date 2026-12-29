@@ -12,7 +12,9 @@ object OrderPhotos {
     const val MAX_SIDE = 1600
     const val QUALITY = 82
 
-    fun path(orderId: String, kind: String): String = "orders/$orderId/$kind.jpg"
+    /** مسار فريد لكل رفعة — عشان الصورة الجديدة ماتتصادمش مع القديمة في الكاش */
+    fun path(orderId: String, kind: String): String =
+        "orders/$orderId/$kind-${System.currentTimeMillis()}.jpg"
 
     /** بتقرا الصورة من المعرض، بتصغّرها لأقصى ${MAX_SIDE}px، وبترجعها JPEG. */
     fun compress(ctx: Context, uri: Uri, maxSide: Int = MAX_SIDE, quality: Int = QUALITY): ByteArray {

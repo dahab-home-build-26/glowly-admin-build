@@ -233,10 +233,14 @@ fun OrderDetailScreen(
             }
             return sign(path)
         }
-        customerPhotoUrl = resolve(customerPhoto)
+        fun publicUrl(path: String): String =
+            if (path.isBlank()) "" else "${Supabase.URL}/storage/v1/object/public/${OrderPhotos.BUCKET}/" + path.trimStart('/')
+        val transferRaw = transferPhoto
+        val eyeRaw = eyePhoto
+        customerPhotoUrl = resolve(customerPhoto).ifBlank { publicUrl(customerPhoto) }
         // خانة العين بتاخد eye_photo_url بس — مفيش اسكرين شات واتساب مكانها
-        eyePhotoUrl = resolve(eyePhoto).ifBlank { sign("orders/${o.id}/eye.jpg") }
-        transferUrl = resolve(transferPhoto).ifBlank { sign("orders/${o.id}/proof.jpg") }
+        eyePhotoUrl = resolve(eyeRaw).ifBlank { publicUrl(eyeRaw) }
+        transferUrl = resolve(transferRaw).ifBlank { publicUrl(transferRaw) }
     }
     var expFrom by remember(order.id) { mutableStateOf(o.json.s("expected_from").take(10)) }
     var expTo by remember(order.id) { mutableStateOf(o.json.s("expected_to").take(10)) }
@@ -272,7 +276,13 @@ fun OrderDetailScreen(
                     Supabase.uploadObject(acc, OrderPhotos.BUCKET, path, bytes, "image/jpeg")
                     val col = if (kind == "proof") "review_screenshot_url" else "eye_photo_url"
                     Supabase.patchOrder(acc, o.id, JSONObject().put(col, path))
-                    Supabase.signedUrl(acc, path, OrderPhotos.BUCKET) ?: ""
+                    // تحقق: نقرا الأوردر من السيرفر ونرجّع القيمة اللي اتحفظت فعلًا
+                    val fresh = runCatching { fetchOrders(store!!) }.getOrNull()
+                    val savedPath = fresh?.firstOrNull { it.id == o.id }?.json?.s(col).orEmpty()
+                    val shown = Supabase.signedUrl(acc, savedPath, OrderPhotos.BUCKET)
+                        ?: "${Supabase.URL}/storage/v1/object/public/${OrderPhotos.BUCKET}/" + savedPath.trimStart('/')
+                    if (savedPath.isBlank()) throw RuntimeException("الصورة اترفعت بس العمود $col فاضي — الحفظ مش واصل")
+                    shown
                 }
             }
             if (kind == "proof") proofBusy = false else eyeBusy = false
