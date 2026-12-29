@@ -71,6 +71,38 @@ fun ProductEditScreen(
     var costDirty by remember(product.id) { mutableStateOf(false) }
     var visible by remember(product.id) { mutableStateOf(!product.hidden) }
     var saving by remember { mutableStateOf(false) }
+    var photoUrl by remember(product.id) { mutableStateOf(product.photo) }
+    var photoBusy by remember { mutableStateOf(false) }
+    var photoErr by remember { mutableStateOf<String?>(null) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            photoBusy = true
+            photoErr = null
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val acc = store?.access ?: throw RuntimeException("مفيش جلسة")
+                        val bytes = OrderPhotos.compress(ctx, uri)
+                        val path = "products/${product.id}-${System.currentTimeMillis()}.jpg"
+                        Supabase.uploadObject(acc, "glowly-photos", path, bytes, "image/jpeg")
+                        val url = "${Supabase.URL}/storage/v1/object/public/glowly-photos/$path"
+                        // photo_url مصفوفة روابط (نفس اللي السايت والتطبيق بيقروا منه)
+                        val arr = org.json.JSONArray().put(url)
+                        Supabase.patchProduct(acc, product.id, JSONObject().put("photo_url", arr))
+                        val fresh = runCatching { fetchProducts(store!!) }.getOrNull()
+                        val saved = fresh?.firstOrNull { it.id == product.id }?.photo.orEmpty()
+                        if (saved.isBlank()) throw RuntimeException("اترفعت بس photo_url فاضي — الحفظ مش واصل")
+                        saved
+                    }
+                }
+                photoBusy = false
+                res.onSuccess { photoUrl = it; onSaved(product.copy(photo = it)) }
+                    .onFailure { photoErr = it.message }
+            }
+        }
+    }
     var priceError by remember { mutableStateOf<String?>(null) }
 
     val dirty = name != product.name ||
@@ -115,7 +147,7 @@ fun ProductEditScreen(
                     }
                 } else {
                     AsyncImage(
-                        model = product.photo, contentDescription = null,
+                        model = photoUrl, contentDescription = null,
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -126,7 +158,7 @@ fun ProductEditScreen(
                         .height(40.dp)
                         .clip(CircleShape)
                         .background(Surface)
-                        .clickable { Toast.makeText(ctx, "تغيير الصورة — قريبًا", Toast.LENGTH_SHORT).show() }
+                        .clickable(enabled = !photoBusy) { pickPhoto.launch("image/*") }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

@@ -1,5 +1,7 @@
 package com.glowly.admin
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -147,6 +149,9 @@ fun ProductsScreen(
     var editing by remember { mutableStateOf<ProductRow?>(null) }
     var saving by remember { mutableStateOf(false) }
     var saveNote by remember { mutableStateOf<String?>(null) }
+    var addOpen by remember { mutableStateOf(false) }
+    var addBusy by remember { mutableStateOf(false) }
+    var addErr by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
         try {
@@ -342,7 +347,7 @@ fun ProductsScreen(
                         )
                         Spacer(Modifier.height(16.dp))
                         if (products.isEmpty()) {
-                            SecondaryButton("ضيفي أول منتج", onClick = { Toast.makeText(ctx, "إضافة منتج — قريبًا", Toast.LENGTH_SHORT).show() }, height = 44.dp)
+                            SecondaryButton("ضيفي أول منتج", onClick = { addOpen = true; addErr = null }, height = 44.dp)
                         } else {
                             SecondaryButton("إلغاء الفلاتر", onClick = { filter = "all"; query = "" }, height = 44.dp)
                         }
@@ -400,6 +405,42 @@ fun ProductsScreen(
         )
         return
     }
+    if (addOpen) {
+        AddProductDialog(
+            categories = categories,
+            busy = addBusy,
+            error = addErr,
+            onDismiss = { if (!addBusy) addOpen = false },
+            onCreate = { id, title, price, cat, note ->
+                addBusy = true
+                addErr = null
+                MainScope().launch {
+                    val res = runCatching {
+                        withContext(Dispatchers.IO) {
+                            val acc = store.access ?: throw RuntimeException("مفيش جلسة")
+                            Supabase.insertProduct(acc, JSONObject().apply {
+                                put("id", id)
+                                put("title", title)
+                                put("price", if (price.isBlank()) JSONObject.NULL else price.toDouble())
+                                put("category", if (cat.isBlank()) JSONObject.NULL else cat)
+                                put("note", note)
+                                put("hidden", false)
+                                put("updated_at", nowIso())
+                            })
+                        }
+                    }
+                    addBusy = false
+                    res.onSuccess { row ->
+                        val added = parseProducts(org.json.JSONArray().put(row)).firstOrNull()
+                        if (added != null) products = listOf(added) + products
+                        saveNote = "اتضاف: $title"
+                        addOpen = false
+                    }.onFailure { addErr = it.message }
+                }
+            }
+        )
+    }
+
     val cur = editing
     LaunchedEffect(cur) { Nav.detailOpen.value = cur != null }
     DisposableEffect(Unit) { onDispose { Nav.detailOpen.value = false } }
@@ -549,4 +590,71 @@ private fun ProductGridCard(p: ProductRow, modifier: Modifier = Modifier, onClic
             }
         }
     }
+}
+
+/** إضافة منتج جديد — بيكتب في نفس جدول المتجر وبيتأكد من الصف اللي رجع. */
+@Composable
+private fun AddProductDialog(
+    categories: List<Pair<String, String>>,
+    busy: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onCreate: (String, String, String, String, String) -> Unit
+) {
+    var id by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
+    var cat by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var catOpen by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("منتج جديد", color = Text1, fontSize = 16.sp) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    id, { id = it.trim().replace(" ", "-") },
+                    label = { Text("المعرّف (إنجليزي، زي gold-ring)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(title, { title = it }, label = { Text("اسم المنتج") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    price, { price = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("السعر (ج.م)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Box {
+                    OutlinedTextField(
+                        cat, { cat = it }, label = { Text("القسم") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().clickable { catOpen = true }
+                    )
+                    DropdownMenu(expanded = catOpen, onDismissRequest = { catOpen = false }) {
+                        categories.forEach { (cid, cname) ->
+                            DropdownMenuItem(text = { Text(cname, color = Text1) }, onClick = {
+                                cat = cid; catOpen = false
+                            })
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(note, { note = it }, label = { Text("الوصف") },
+                    modifier = Modifier.fillMaxWidth())
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = StLateFg, fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && id.isNotBlank() && title.isNotBlank(),
+                onClick = { onCreate(id, title.trim(), price, cat, note) }
+            ) { Text(if (busy) "بيحفظ…" else "إضافة", color = Accent, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = { TextButton(onClick = { if (!busy) onDismiss() }) { Text("إلغاء", color = Text2) } }
+    )
 }
