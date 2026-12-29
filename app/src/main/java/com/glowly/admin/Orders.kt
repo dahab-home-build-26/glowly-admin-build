@@ -245,15 +245,42 @@ internal fun waKindFor(status: String): String? = when (status.trim().lowercase(
 }
 
 /** مكسب الأوردر: manual_profit ← (الإجمالي − تكلفة البنود − الشحن) ← غير محسوب. */
+private fun customNum(o: OrderRow, key: String): Double? = runCatching {
+    val c = o.json.optJSONObject("custom") ?: o.json.s("custom").takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it) }
+    if (c == null || !c.has(key) || c.isNull(key)) null else c.optDouble(key)
+}.getOrNull()
+
+/** تكلفة المنتج: عمود product_cost، وبعده custom.product_cost، وبعده جدول التكاليف */
+internal fun orderProductCost(o: OrderRow, costs: Map<String, Double>): Double? =
+    runCatching { if (o.json.has("product_cost") && !o.json.isNull("product_cost")) o.json.optDouble("product_cost") else null }
+        .getOrNull() ?: customNum(o, "product_cost") ?: orderMoney(o, costs).cost
+
+/** الشحن اللي اتدفع للبريد فعليًا: عمود ship_paid، وبعده custom.ship_paid */
+internal fun orderShipPaid(o: OrderRow): Double? =
+    runCatching { if (o.json.has("ship_paid") && !o.json.isNull("ship_paid")) o.json.optDouble("ship_paid") else null }
+        .getOrNull() ?: customNum(o, "ship_paid")
+
+/** الشحن اللي اتحسب على العميلة (ship_cost / ship_charged) */
+internal fun orderShipCharged(o: OrderRow): Double? =
+    runCatching { if (o.json.has("ship_cost") && !o.json.isNull("ship_cost")) o.json.optDouble("ship_cost") else null }
+        .getOrNull() ?: customNum(o, "ship_charged")
+
+/** فرق الشحن = اللي اتحسب على العميلة − اللي اتدفع للبريد (موجب = مكسب) */
+internal fun orderShipDiff(o: OrderRow): Double? {
+    val charged = orderShipCharged(o) ?: return null
+    val paid = orderShipPaid(o) ?: return null
+    return charged - paid
+}
+
 internal fun orderProfit(o: OrderRow, costs: Map<String, Double>): Double? {
     val manual = runCatching {
         if (o.json.has("manual_profit") && !o.json.isNull("manual_profit")) o.json.optDouble("manual_profit") else null
     }.getOrNull()
     if (manual != null) return manual
-    val cost = orderMoney(o, costs).cost ?: return null
-    val total = o.total.toDoubleOrNull() ?: 0.0
-    val ship = runCatching { o.json.optDouble("ship_cost", 0.0) }.getOrDefault(0.0)
-    return total - cost - ship
+    // المكسب = المدفوع فعليًا − تكلفة المنتج − الشحن اللي اتدفع
+    val productCost = orderProductCost(o, costs) ?: return null
+    val shipPaid = orderShipPaid(o) ?: 0.0
+    return orderPaid(o) - productCost - shipPaid
 }
 
 private data class NextStep(val label: String, val toStatus: String)
@@ -484,6 +511,7 @@ fun OrdersScreen(
                         items(rows, key = { it.id }) { o ->
                             OrderRowCard(
                                 o,
+                                profit = orderProfit(o, costs),
                                 selected = if (selecting) selected.contains(o.id) else null
                             ) {
                                 if (selecting) {
@@ -634,7 +662,7 @@ private fun HeroStat(value: Int, label: String, modifier: Modifier = Modifier, o
 }
 
 @Composable
-private fun OrderRowCard(o: OrderRow, selected: Boolean? = null, onOpen: () -> Unit) {
+private fun OrderRowCard(o: OrderRow, profit: Double? = null, selected: Boolean? = null, onOpen: () -> Unit) {
     AppCard(
         Modifier.fillMaxWidth().padding(top = 10.dp),
         shape = RoundedCornerShape(28.dp),
@@ -674,6 +702,13 @@ private fun OrderRowCard(o: OrderRow, selected: Boolean? = null, onOpen: () -> U
                     color = Text1, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold
                 )
                 Text(orderDateShort(o).ifBlank { ageText(o) }, color = Text3, fontSize = 10.5.sp)
+                if (profit != null) {
+                    Text(
+                        "مكسب " + num(profit),
+                        color = if (profit >= 0) Accent else StLateFg,
+                        fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

@@ -64,6 +64,15 @@ fun OrderEditDialog(
         )
     }
     var customNote by remember(order.id) { mutableStateOf(order.json.s("custom_note")) }
+    var productCost by remember(order.id) {
+        mutableStateOf(orderProductCost(order, emptyMap())?.let { if (it > 0) num(it) else "" } ?: "")
+    }
+    var shipPaid by remember(order.id) {
+        mutableStateOf(orderShipPaid(order)?.let { num(it) } ?: "")
+    }
+    var shipCharged by remember(order.id) {
+        mutableStateOf(orderShipCharged(order)?.let { num(it) } ?: "")
+    }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
@@ -108,6 +117,35 @@ fun OrderEditDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(customNote, { customNote = it }, label = { Text("ملاحظة التخصيص") },
                     modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                Text("التكاليف والمكسب", color = Text1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    productCost, { productCost = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("تكلفة المنتج (دفعتيها للمورد)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        shipPaid, { shipPaid = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("شحن دفعتيها") }, singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(
+                        shipCharged, { shipCharged = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("شحن على العميلة") }, singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                }
+                val pc = productCost.toDoubleOrNull()
+                val sp = shipPaid.toDoubleOrNull() ?: 0.0
+                if (pc != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "المكسب = ${num(orderPaid(order))} − $pc − $sp = ${num(orderPaid(order) - pc - sp)} ج.م",
+                        color = Accent, fontSize = 12.sp
+                    )
+                }
                 err?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, color = StLateFg, fontSize = 12.sp, lineHeight = 18.sp)
@@ -132,11 +170,39 @@ fun OrderEditDialog(
                         put("notes", notes.trim())
                         put("custom_note", customNote.trim())
                         put("updated_at", nowIso())
+                        productCost.toDoubleOrNull()?.let { put("product_cost", it) }
+                        shipPaid.toDoubleOrNull()?.let { put("ship_paid", it) }
+                        shipCharged.toDoubleOrNull()?.let { put("ship_cost", it) }
                     }
                     val res = runCatching {
                         withContext(Dispatchers.IO) {
                             val acc = store?.access ?: throw RuntimeException("مفيش جلسة — سجّلي دخول تاني")
-                            Supabase.patchOrder(acc, order.id, body)
+                            try {
+                                Supabase.patchOrder(acc, order.id, body)
+                            } catch (e: Exception) {
+                                val m = (e.message ?: "")
+                                if (m.contains("42703") || m.contains("column")) {
+                                    // العمود مش موجود — نحفظ التكاليف جوه custom (jsonb) بدل ما الحفظ يفشل
+                                    val c = order.json.optJSONObject("custom")
+                                        ?: runCatching { JSONObject(order.json.s("custom")) }.getOrDefault(JSONObject())
+                                    productCost.toDoubleOrNull()?.let { c.put("product_cost", it) }
+                                    shipPaid.toDoubleOrNull()?.let { c.put("ship_paid", it) }
+                                    shipCharged.toDoubleOrNull()?.let { c.put("ship_charged", it) }
+                                    val b2 = JSONObject().apply {
+                                        put("custom", c)
+                                        put("updated_at", nowIso())
+                                    }
+                                    Supabase.patchOrder(acc, order.id, b2)
+                                } else throw e
+                            }
+                            // تعلّم تكلفة المنتج: لو الأوردر لمنتج واحد، نحفظها كافتراضي للمرات الجاية
+                            val cost = productCost.toDoubleOrNull()
+                            if (cost != null && cost > 0) {
+                                val itemsRaw = order.json.s("items_json").ifBlank { order.json.s("items") }
+                                val arr = runCatching { org.json.JSONArray(itemsRaw) }.getOrNull()
+                                val pid = if (arr != null && arr.length() == 1) arr.optJSONObject(0)?.s("id") else ""
+                                if (!pid.isNullOrBlank()) runCatching { Supabase.setCost(acc, pid, cost) }
+                            }
                         }
                     }
                     busy = false
