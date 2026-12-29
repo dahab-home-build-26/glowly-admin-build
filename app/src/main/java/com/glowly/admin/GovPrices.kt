@@ -82,7 +82,7 @@ fun GovPricesScreen(store: SessionStore, orders: List<OrderRow>, onBack: () -> U
                 withContext(Dispatchers.IO) {
                     val raw = ctx.assets.open("shipping_zones.json").bufferedReader().use { it.readText() }
                     val acc = store.access ?: throw RuntimeException("مفيش جلسة")
-                    Supabase.putSetting(acc, "shipping_zones", raw)
+                    Supabase.putSettingJson(acc, "shipping_zones", raw)
                 }
             }
             saving = null
@@ -134,8 +134,12 @@ fun GovPricesScreen(store: SessionStore, orders: List<OrderRow>, onBack: () -> U
             Spacer(Modifier.height(10.dp))
             TextButton(enabled = saving != "seed", onClick = { seedFromAsset() }) {
                 Text(
-                    if (saving == "seed") "بيبذر…" else "حمّلي القايمة الجاهزة (٦٣ محافظة)",
-                    color = Accent, fontSize = 12.5.sp
+                    when {
+                        saving == "seed" -> "بيبذر…"
+                        rows.isEmpty() -> "حمّلي القايمة الجاهزة (٦٣ محافظة)"
+                        else -> "إعادة تعيين للقايمة الجاهزة (٦٣ محافظة)"
+                    },
+                    color = if (rows.isEmpty()) Accent else Text2, fontSize = 12.5.sp
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -191,7 +195,7 @@ fun GovPricesScreen(store: SessionStore, orders: List<OrderRow>, onBack: () -> U
                                 val res = runCatching {
                                     withContext(Dispatchers.IO) {
                                         val acc = store.access ?: throw RuntimeException("مفيش جلسة")
-                                        Supabase.putSetting(acc, "shipping_zones", payload)
+                                        Supabase.putSettingJson(acc, "shipping_zones", payload)
                                     }
                                 }
                                 saving = null

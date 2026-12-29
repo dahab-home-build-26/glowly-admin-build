@@ -316,6 +316,8 @@ fun OrderDetailScreen(
     var shipOpen by remember { mutableStateOf(testDialog == "ship") }
     var shipBusy by remember { mutableStateOf(false) }
     var shipErr by remember { mutableStateOf("") }
+    var editOpen by remember { mutableStateOf(false) }
+    var editedRow by remember(order.id) { mutableStateOf<OrderRow?>(null) }
 
     fun patchStatus(to: String, onDone: () -> Unit) {
         val acc = store?.access
@@ -365,6 +367,18 @@ fun OrderDetailScreen(
                 }
             }
         }
+        if (editOpen) {
+            OrderEditDialog(
+                order = editedRow ?: o,
+                store = store,
+                onSaved = { fresh ->
+                    editedRow = fresh
+                    onChanged(fresh.ref)
+                },
+                onClose = { editOpen = false }
+            )
+        }
+
         if (cancelOpen) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { if (!cancelBusy) cancelOpen = false }) {
                 CancelOrderBody(
@@ -495,6 +509,10 @@ fun OrderDetailScreen(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false }
                         ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("تعديل الأوردر", color = Text1, fontSize = 14.sp) },
+                                onClick = { menuOpen = false; editOpen = true }
+                            )
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("شركة الشحن والبوليصة", color = Text1, fontSize = 14.sp) },
                                 onClick = { menuOpen = false; shipErr = ""; shipOpen = true }

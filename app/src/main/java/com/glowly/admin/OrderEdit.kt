@@ -1,0 +1,162 @@
+package com.glowly.admin
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * تعديل كامل للأوردر: UPDATE على glowly_orders، وبعدها بنقرا الأوردر من السيرفر
+ * وبنرجّع الصف الجديد للشاشة. لو الحفظ فشل بيظهر الخطأ بكوده — مفيش تحديث وهمي.
+ */
+@Composable
+fun OrderEditDialog(
+    order: OrderRow,
+    store: SessionStore?,
+    onSaved: (OrderRow) -> Unit,
+    onClose: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember(order.id) { mutableStateOf(order.name) }
+    var phone by remember(order.id) { mutableStateOf(order.phone) }
+    var address by remember(order.id) { mutableStateOf(order.json.s("address")) }
+    var gov by remember(order.id) {
+        mutableStateOf(order.json.s("governorate").ifBlank { order.json.s("city") })
+    }
+    var total by remember(order.id) { mutableStateOf(order.total) }
+    var upfront by remember(order.id) { mutableStateOf(num(orderPaid(order))) }
+    var rest by remember(order.id) {
+        val r = if (order.json.has("rest") && !order.json.isNull("rest")) order.json.optDouble("rest", 0.0) else 0.0
+        mutableStateOf(if (r > 0) num(r) else num((order.total.toDoubleOrNull() ?: 0.0) - orderPaid(order)))
+    }
+    var courier by remember(order.id) { mutableStateOf(order.json.s("courier")) }
+    var tracking by remember(order.id) { mutableStateOf(order.json.s("tracking")) }
+    var notes by remember(order.id) {
+        mutableStateOf(
+            order.json.s("notes").ifBlank {
+                order.json.s("note").ifBlank { order.json.s("note_internal") }
+            }
+        )
+    }
+    var customNote by remember(order.id) { mutableStateOf(order.json.s("custom_note")) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text("تعديل الأوردر ${order.ref}", color = Text1, fontSize = 16.sp) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(name, { name = it }, label = { Text("الاسم") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(phone, { phone = it.filter { ch -> ch.isDigit() || ch == '+' } },
+                    label = { Text("التليفون") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(address, { address = it }, label = { Text("العنوان") },
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(gov, { gov = it }, label = { Text("المحافظة") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(total, { total = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("المبلغ") }, singleLine = true, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(upfront, { upfront = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("الديبوزت") }, singleLine = true, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(rest, { rest = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("المتبقي") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(courier, { courier = it }, label = { Text("الشركة") },
+                        singleLine = true, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(tracking, { tracking = it }, label = { Text("رقم الشحنة") },
+                        singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(notes, { notes = it }, label = { Text("الملاحظات") },
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(customNote, { customNote = it }, label = { Text("ملاحظة التخصيص") },
+                    modifier = Modifier.fillMaxWidth())
+                err?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = StLateFg, fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && name.isNotBlank(), onClick = {
+                busy = true
+                err = null
+                scope.launch {
+                    val body = JSONObject().apply {
+                        put("name", name.trim())
+                        put("phone", phone.trim())
+                        put("address", address.trim())
+                        put("governorate", gov.trim())
+                        put("total", total.toDoubleOrNull() ?: 0.0)
+                        put("upfront", upfront.toDoubleOrNull() ?: 0.0)
+                        put("rest", rest.toDoubleOrNull() ?: 0.0)
+                        put("courier", courier.trim())
+                        put("tracking", tracking.trim())
+                        put("notes", notes.trim())
+                        put("custom_note", customNote.trim())
+                        put("updated_at", nowIso())
+                    }
+                    val res = runCatching {
+                        withContext(Dispatchers.IO) {
+                            val acc = store?.access ?: throw RuntimeException("مفيش جلسة — سجّلي دخول تاني")
+                            Supabase.patchOrder(acc, order.id, body)
+                        }
+                    }
+                    busy = false
+                    res.onFailure { err = it.message ?: "الحفظ فشل" }
+                    if (res.isSuccess) {
+                        // قراءة من السيرفر بعد الحفظ — الشاشة تتحدث من الداتا مش من الفورم
+                        val fresh = runCatching {
+                            withContext(Dispatchers.IO) { fetchOrders(store!!) }
+                        }.getOrNull()
+                        val row = fresh?.firstOrNull { it.id == order.id }
+                        if (row != null) {
+                            onSaved(row)
+                            onClose()
+                        } else {
+                            err = "اتحفظ، بس مش قادر أقرا الأوردر تاني — اسحبي للتحديث"
+                        }
+                    }
+                }
+            }) { Text(if (busy) "بيحفظ…" else "حفظ", color = Accent, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = { TextButton(onClick = { if (!busy) onClose() }) { Text("إلغاء", color = Text2) } }
+    )
+}

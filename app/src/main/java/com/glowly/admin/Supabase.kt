@@ -387,6 +387,26 @@ object Supabase {
         }
     }
 
+    /** كتابة إعداد JSON خام (زي shipping_zones) — بيتبعت كـJSON مش كنص عشان العمود jsonb */
+    fun putSettingJson(access: String, key: String, rawJson: String): String {
+        val body = "{\"key\":\"" + key + "\",\"value\":" + rawJson + "}"
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_settings?on_conflict=key")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "resolution=merge-duplicates,return=representation")
+            .post(body.toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("حفظ الإعداد", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) throw RuntimeException("السيرفر مردّش القيمة بعد الحفظ")
+            return arr.getJSONObject(0).optString("value", "")
+        }
+    }
+
     /** قراءة الأقسام كاملة (id, title, title_en, note, sort) */
     fun categoriesFull(access: String): org.json.JSONArray {
         val req = Request.Builder()
