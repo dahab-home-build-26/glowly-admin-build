@@ -85,18 +85,10 @@ internal fun parseProducts(arr: JSONArray): List<ProductRow> {
         val id = o.s("id")
         if (id.isBlank()) continue
         val name = o.s("title").ifBlank { o.s("name") }
-        val photoRaw = o.s("photo_src").ifBlank {
-            val pu = o.s("photo_url")
-            if (pu.trimStart().startsWith("[")) {
-                runCatching { JSONArray(pu).s(0) }.getOrDefault("")
-            } else pu
-        }
-        // المسارات النسبية بتتحول لرابط كامل على دومين المتجر (D-08)
-        val photo = when {
-            photoRaw.startsWith("http") -> photoRaw
-            photoRaw.isBlank() -> ""
-            else -> "https://glowly-store.pages.dev/" + photoRaw.trimStart('.', '/')
-        }
+        // photo_url (مصفوفة روابط مطلقة على Supabase) الأول، وبعده photo_src (مسار نسبي عند المتجر)
+        val photo = listOf(o.s("photo_url"), o.s("photo_src"))
+            .map { absoluteImage(it) }
+            .firstOrNull { it.startsWith("http") } ?: ""
         out.add(
             ProductRow(
                 id = id,

@@ -58,3 +58,17 @@ internal fun governorateOf(city: String, address: String): String {
         .firstOrNull { it.length > 3 && a.contains(it) }?.let { return it }
     return ""
 }
+
+/**
+ * رابط صورة مطلق: بيقبل رابط كامل، أو نص JSON فيه مصفوفة روابط (خد الأولى)،
+ * أو مسار نسبي من صور المتجر (زي ./photos/x.jpg) ويحوّله لدومين المتجر.
+ */
+internal fun absoluteImage(raw: String): String {
+    var v = raw.trim()
+    if (v.isEmpty()) return ""
+    if (v.startsWith("[")) v = runCatching { org.json.JSONArray(v).s(0) }.getOrDefault("").trim()
+    if (v.isEmpty()) return ""
+    if (v.startsWith("http://") || v.startsWith("https://")) return v
+    if (v.startsWith("//")) return "https:$v"
+    return "https://glowly-store.pages.dev/" + v.trimStart('.', '/')
+}

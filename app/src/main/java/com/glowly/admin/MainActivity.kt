@@ -131,13 +131,58 @@ internal suspend fun fetchOrders(store: SessionStore): List<OrderRow> = withCont
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        installCrashHandler()
+        Diag.step(this, "onCreate")
+        try {
+            installSplashScreen()
+            Diag.step(this, "splash")
+        } catch (e: Throwable) {
+            Diag.record(this, "installSplashScreen", e)
+        }
         super.onCreate(savedInstanceState)
-        intent?.getStringExtra("open_ref")?.let { Nav.openRef.value = it }
-        Pal.dark = Prefs.dark(this)
-        Pal.accent = Prefs.accent(this)
-        Pal.fontScale = Prefs.fontScale(this)
-        setContent { GlowlyApp(this) }
+        Diag.step(this, "super.onCreate")
+        try {
+            intent?.getStringExtra("open_ref")?.let { Nav.openRef.value = it }
+            Pal.dark = Prefs.dark(this)
+            Pal.accent = Prefs.accent(this)
+            Pal.fontScale = Prefs.fontScale(this)
+            Diag.step(this, "prefs")
+        } catch (e: Throwable) {
+            Diag.record(this, "prefs", e)
+        }
+        try {
+            setContent { GlowlyApp(this) }
+            Diag.step(this, "setContent")
+        } catch (e: Throwable) {
+            Diag.record(this, "setContent", e)
+            openCrashScreen(e, "setContent")
+        }
+    }
+
+    /** نسخة تشخيص: أي استثناء غير متوقع يتكتب في ملف ويتعرض على الشاشة، والتطبيق مبيقفلش. */
+    private fun installCrashHandler() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            val text = runCatching { Diag.record(applicationContext, null, e) }.getOrDefault(e.toString())
+            runCatching {
+                startActivity(
+                    Intent(this, CrashActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        .putExtra("crash", text)
+                )
+            }
+            if (text.isBlank()) prev?.uncaughtException(Thread.currentThread(), e)
+        }
+    }
+
+    private fun openCrashScreen(e: Throwable, step: String) {
+        runCatching {
+            val text = Diag.record(this, step, e)
+            startActivity(
+                Intent(this, CrashActivity::class.java)
+                    .putExtra("crash", text)
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -179,6 +224,7 @@ fun GlowlyApp(activity: FragmentActivity) {
 
     LaunchedEffect(screen, reloadKey) {
         if (screen != "main") return@LaunchedEffect
+        Diag.step(ctx, "main:load:start")
         // تحميل عند الحاجة فقط (N-42): مفيش بولينج كل ٢٠ ثانية.
         loading = true
         try {
@@ -244,10 +290,10 @@ fun GlowlyApp(activity: FragmentActivity) {
             Brush.verticalGradient(listOf(Bg, BgMid, BgBottom))
         )) {
             when (screen) {
-                "login" -> LoginScreen(store) { screen = "main" }
+                "login" -> LoginScreen(store) { Diag.step(ctx, "login:ok"); screen = "main" }
                 "lock" -> LockScreen(
                     activity,
-                    onUnlock = { screen = "main" },
+                    onUnlock = { Diag.step(ctx, "lock:unlocked"); screen = "main" },
                     onPassword = { screen = "login" }
                 )
                 else -> Box(Modifier.fillMaxSize()) {
@@ -469,6 +515,7 @@ fun LockScreen(activity: FragmentActivity, onUnlock: () -> Unit, onPassword: () 
     var note by remember { mutableStateOf<String?>(null) }
 
     fun ask() {
+        Diag.step(activity, "lock:ask:start")
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
             activity, executor,
@@ -493,7 +540,11 @@ fun LockScreen(activity: FragmentActivity, onUnlock: () -> Unit, onPassword: () 
         if (!asked) {
             asked = true
             delay(300)
-            runCatching { ask() }.onFailure { note = "البصمة مش متاحة على الجهاز ده" }
+            Diag.step(activity, "lock:shown")
+            runCatching { ask() }.onFailure {
+                Diag.record(activity, "lock:ask", it)
+                note = "البصمة مش متاحة على الجهاز ده"
+            }
         }
     }
 
