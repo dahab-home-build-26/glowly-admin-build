@@ -84,6 +84,7 @@ fun MoreScreen(store: SessionStore, onLogout: () -> Unit, onOpen: (String) -> Un
         MoreItem("بيانات المتجر", Icons.Outlined.Storefront, sub = "اللينك والأرقام") { onOpen("store") },
         MoreItem("الأقسام", Icons.Outlined.Tune, sub = "أقسام المتجر — تعديل وإضافة") { onOpen("categories") },
         MoreItem("قايمة الشحن (البريد)", Icons.Outlined.LocalShipping, sub = "بيانات كل شحنة ورقم البوليصة") { onOpen("shipprep") },
+        MoreItem("أسعار المحافظات", Icons.Outlined.Payments, sub = "سعر الشحن لكل محافظة") { onOpen("govprices") },
         MoreItem("المظهر", Icons.Outlined.DarkMode, sub = "ليلي/نهاري ولون وخط") { onOpen("appearance") },
         MoreItem("المساعدة والدعم", Icons.Outlined.HelpOutline, sub = "أسئلة شائعة وكلّميني") { onOpen("help") },
         MoreItem("عن التطبيق", Icons.Outlined.Info, sub = "الإصدار ${BuildConfig.VERSION_NAME}") { showAbout = true }

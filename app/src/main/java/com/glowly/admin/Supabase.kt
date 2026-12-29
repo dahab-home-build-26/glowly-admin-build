@@ -349,6 +349,44 @@ object Supabase {
     }
 
     /** تصنيفات المتجر من الجدول — مفيش أسماء مخترعة (N-50). */
+    /** قراءة إعداد نصي من glowly_settings (نفس مصدر السايت) */
+    fun setting(access: String, key: String): String? {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_settings?select=value&key=eq.${java.net.URLEncoder.encode(key, "UTF-8")}")
+            .addHeader("apikey", ANON).addHeader("Authorization", "Bearer $access")
+            .get().build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("قراءة الإعداد", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) return null
+            return arr.getJSONObject(0).optString("value", "")
+        }
+    }
+
+    /** كتابة إعداد نصي — بيرجع القيمة اللي السيرفر حفظها (مفيش حفظ من غير تأكيد) */
+    fun putSetting(access: String, key: String, value: String): String {
+        val body = JSONObject().apply {
+            put("key", key)
+            put("value", value)
+        }
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_settings?on_conflict=key")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "resolution=merge-duplicates,return=representation")
+            .post(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("حفظ الإعداد", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) throw RuntimeException("السيرفر مردّش القيمة بعد الحفظ")
+            return arr.getJSONObject(0).optString("value", "")
+        }
+    }
+
     /** قراءة الأقسام كاملة (id, title, title_en, note, sort) */
     fun categoriesFull(access: String): org.json.JSONArray {
         val req = Request.Builder()
