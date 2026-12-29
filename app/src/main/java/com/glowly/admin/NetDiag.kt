@@ -74,6 +74,19 @@ fun NetDiagScreen(onBack: (() -> Unit)? = null) {
                 cm.setPrimaryClip(ClipData.newPlainText("Glowly net", report))
             }
         }) { Text("انسخي التقرير", color = Text2, fontSize = 12.5.sp) }
+        val lastErr = remember { Diag.savedCrash(ctx) }
+        if (lastErr.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text("آخر خطأ محفوظ على الجهاز:", color = Text1, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            AppCard(Modifier.fillMaxWidth()) {
+                Text(
+                    lastErr.take(700),
+                    color = Text2, fontSize = 10.sp, lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
         onBack?.let {
             TextButton(onClick = it) { Text("رجوع", color = Text2, fontSize = 13.sp) }
         }

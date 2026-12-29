@@ -42,6 +42,7 @@ fun OrderEditDialog(
     onSaved: (OrderRow) -> Unit,
     onClose: () -> Unit
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember(order.id) { mutableStateOf(order.name) }
     var phone by remember(order.id) { mutableStateOf(order.phone) }
@@ -207,7 +208,11 @@ fun OrderEditDialog(
                         }
                     }
                     busy = false
-                    res.onFailure { err = it.message ?: "الحفظ فشل" }
+                    res.onFailure {
+                        // أوف لاين: بنسجل التعديل في الطابور المحلي بدل ما يضيع
+                        Cache.enqueue(ctx, order.id, body)
+                        err = (it.message ?: "الحفظ فشل") + "\nاتسجل محليًا وهيتبعت أول ما النت يرجع."
+                    }
                     if (res.isSuccess) {
                         // قراءة من السيرفر بعد الحفظ — الشاشة تتحدث من الداتا مش من الفورم
                         val fresh = runCatching {

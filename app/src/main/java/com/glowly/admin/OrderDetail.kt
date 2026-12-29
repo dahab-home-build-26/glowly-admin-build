@@ -344,7 +344,10 @@ fun OrderDetailScreen(
             cancelBusy = false
             res.fold(
                 onSuccess = { onDone() },
-                onFailure = { e -> cancelErr = e.message ?: "الحفظ فشل" }
+                onFailure = { e ->
+                    Cache.enqueue(ctx, o.id, JSONObject().put("status", to).put("updated_at", nowIso()))
+                    cancelErr = (e.message ?: "الحفظ فشل") + " — اتسجل محليًا وهيتبعت لما النت يرجع"
+                }
             )
         }
     }
@@ -814,6 +817,37 @@ fun OrderDetailScreen(
                     if (prodCost == null) {
                         Text("غير محسوب — تكلفة المنتج ناقصة", color = Text2, fontSize = 12.5.sp)
                     } else {
+                        // مكسب محقق (من المدفوع) — بيظهر بس لما فيه مدفوع أو اتسلم
+                        val realized = orderProfitRealized(o, costs)
+                        if (realized != null) {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text("مكسب محقق", color = Text2, fontSize = 12.5.sp)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    num(realized) + " ج.م",
+                                    color = if (realized >= 0) Accent else StLateFg,
+                                    fontSize = 13.5.sp, fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        // مكسب متوقع (من إجمالي الأوردر) — مفيد لو الدفع عند الاستلام
+                        val expected = orderProfitExpected(o, costs)
+                        if (expected != null) {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(
+                                    if (shipIsEstimate(o)) "مكسب متوقع (الشحن تقديري)" else "مكسب متوقع",
+                                    color = Text2, fontSize = 12.5.sp
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    num(expected) + " ج.م",
+                                    color = if (expected >= 0) Text1 else StLateFg,
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
                         val productProfit = orderPaid(o) - prodCost
                         Row(Modifier.fillMaxWidth()) {
                             Text("مكسب المنتج", color = Text2, fontSize = 12.5.sp)

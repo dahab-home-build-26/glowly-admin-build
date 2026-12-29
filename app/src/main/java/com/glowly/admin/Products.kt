@@ -577,6 +577,16 @@ private fun ProductGridCard(p: ProductRow, modifier: Modifier = Modifier, onClic
                 } else {
                     Text("من غير سعر", color = Text3, fontSize = 13.sp)
                 }
+                Spacer(Modifier.height(6.dp))
+                // زرار ظاهر للتعديل — مش الكارت بس
+                Box(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(AccentSoft)
+                        .clickable(onClick = onClick)
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text("تعديل المنتج", color = Accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
         if (badge.isNotBlank()) {

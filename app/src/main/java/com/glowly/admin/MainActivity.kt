@@ -194,7 +194,7 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun GlowlyApp(activity: FragmentActivity) {
     val store = remember { SessionStore(activity) }
-    var screen by remember { mutableStateOf(if (store.isLoggedIn) "lock" else "login") }
+    var screen by remember { mutableStateOf(if (store.isLoggedIn) "main" else "login") }
     var lastBackAt by remember { mutableStateOf(0L) }
     var tab by remember { mutableStateOf("today") }
     var overlay by remember { mutableStateOf<String?>(null) }
@@ -229,12 +229,29 @@ fun GlowlyApp(activity: FragmentActivity) {
         loading = true
         try {
             orders = fetchOrders(store)
+            runCatching { Cache.put(ctx, "orders", orders.map { it.json }.joinToString(",", "[", "]")) }
             error = null
         } catch (e: Exception) {
-            error = e.message
+            // أوف لاين: نفتح من الكاش المحلي بدل شاشة فاضية
+            if (orders.isEmpty()) {
+                runCatching {
+                    Cache.get(ctx, "orders")?.let { cached ->
+                        val arr = org.json.JSONArray(cached)
+                        if (arr.length() > 0) { orders = parseOrders(arr); loading = false }
+                    }
+                }
+            }
+            error = if (orders.isEmpty()) e.message else null
         }
+        // مزامنة أي تعديلات كانت مستنية (بعد ما الشاشة ظهرت)
+        runCatching { withContext(Dispatchers.IO) { Cache.flush(ctx, store.access) } }
         try {
             products = fetchProducts(store)
+            runCatching {
+                val arr = org.json.JSONArray()
+                products.forEach { arr.put(it.json) }
+                Cache.put(ctx, "products", arr.toString())
+            }
         } catch (e: Exception) {
             // المنتجات مش حرجة لشاشة اليوم
         }

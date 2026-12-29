@@ -294,6 +294,61 @@ internal fun orderShipDiff(o: OrderRow): Double? {
     return charged - paid
 }
 
+/** الشحن اللي اتدفع مش متسجل؟ نستخدم ship_cost كتقدير ونعلّمه */
+internal fun shipIsEstimate(o: OrderRow): Boolean = orderShipPaid(o) == null && orderShipCharged(o) != null
+
+private fun shipFor(o: OrderRow): Double = orderShipPaid(o) ?: orderShipCharged(o) ?: 0.0
+
+/** مجموع سعر البنود (من غير شحن) — ده أساس مكسب المنتج */
+internal fun orderItemsTotal(o: OrderRow): Double? {
+    val itemsRaw = o.json.s("items_json").ifBlank { o.json.s("items") }
+    val arr = runCatching { org.json.JSONArray(itemsRaw) }.getOrNull() ?: return null
+    var sum = 0.0
+    var any = false
+    for (i in 0 until arr.length()) {
+        val it = arr.optJSONObject(i) ?: continue
+        val price = it.optDouble("price", 0.0)
+        val qty = it.optInt("qty", it.optInt("quantity", 1))
+        if (price > 0) { sum += price * qty; any = true }
+    }
+    return if (any) sum else null
+}
+
+/** مكسب المنتج = سعر بيع البنود − تكلفة المنتجات (مفيش شحن هنا خالص) */
+internal fun orderProductProfit(o: OrderRow, costs: Map<String, Double>): Double? {
+    val pc = orderProductCost(o, costs) ?: return null
+    val sale = orderItemsTotal(o) ?: o.total.toDoubleOrNull() ?: return null
+    return sale - pc
+}
+
+/** نتيجة الشحن — بتتحسب بس لما الشحن يتدفع فعلًا (ship_paid) */
+internal fun orderShipResult(o: OrderRow): Double? {
+    val charged = orderShipCharged(o) ?: return null
+    val paid = orderShipPaid(o) ?: return null
+    return charged - paid
+}
+
+/** الإجمالي = مكسب المنتج + نتيجة الشحن (لو الشحن اتحسب) */
+internal fun orderTotalProfit(o: OrderRow, costs: Map<String, Double>): Double? {
+    val prod = orderProductProfit(o, costs) ?: return null
+    return prod + (orderShipResult(o) ?: 0.0)
+}
+
+internal fun orderProfitRealized(o: OrderRow, costs: Map<String, Double>): Double? {
+    val pc = orderProductCost(o, costs) ?: return null
+    val paid = orderPaid(o)
+    if (paid <= 0 && !o.status.equals("delivered", true)) return null
+    return paid - pc - shipFor(o)
+}
+
+/** مكسب متوقع = إجمالي الأوردر − التكلفة − الشحن */
+internal fun orderProfitExpected(o: OrderRow, costs: Map<String, Double>): Double? {
+    val pc = orderProductCost(o, costs) ?: return null
+    val total = o.total.toDoubleOrNull() ?: 0.0
+    if (total <= 0) return null
+    return total - pc - shipFor(o)
+}
+
 internal fun orderProfit(o: OrderRow, costs: Map<String, Double>): Double? {
     val manual = runCatching {
         if (o.json.has("manual_profit") && !o.json.isNull("manual_profit")) o.json.optDouble("manual_profit") else null
@@ -342,6 +397,7 @@ fun OrdersScreen(
     var workshopBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    var pendingCount by remember { mutableStateOf(Cache.pendingCount(ctx)) }
 
     LaunchedEffect(pendingRef, orders) {
         val ref = pendingRef
@@ -496,6 +552,16 @@ fun OrdersScreen(
                     }
                     Spacer(Modifier.weight(1f))
                     moveNote?.let { Text(it, color = Text2, fontSize = 12.sp) }
+                    if (pendingCount > 0) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) { Cache.flush(ctx, store.access) }
+                                pendingCount = Cache.pendingCount(ctx)
+                                moveNote = if (res.second == 0) "اتزامن ${res.first} تعديل" else "اتزامن ${res.first} وفشل ${res.second}"
+                                onRefresh()
+                            }
+                        }) { Text("$pendingCount مستنية مزامنة", color = StLateFg, fontSize = 12.sp) }
+                    }
                     TextButton(enabled = !workshopBusy, onClick = {
                         val list = if (selected.isNotEmpty()) orders.filter { selected.contains(it.id) } else orders
                         if (list.isEmpty()) return@TextButton
