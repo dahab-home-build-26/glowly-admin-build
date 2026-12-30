@@ -43,6 +43,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 
 @Composable
 fun ProductEditScreen(
@@ -104,6 +108,90 @@ fun ProductEditScreen(
         }
     }
     var priceError by remember { mutableStateOf<String?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmHide by remember { mutableStateOf(false) }
+    var dupBusy by remember { mutableStateOf(false) }
+    var types by remember(product.id) {
+        mutableStateOf(
+            runCatching {
+                val arr = product.json.optJSONArray("materials") ?: org.json.JSONArray()
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    o.s("name") to o.optDouble("price", 0.0)
+                }
+            }.getOrDefault(emptyList())
+        )
+    }
+    var typeName by remember { mutableStateOf("") }
+    var typePrice by remember { mutableStateOf("") }
+    var typeBusy by remember { mutableStateOf(false) }
+    var typeErr by remember { mutableStateOf<String?>(null) }
+
+    fun saveTypes(list: List<Pair<String, Double>>) {
+        val acc = store?.access
+        if (acc.isNullOrBlank()) { typeErr = "مفيش جلسة — سجّلي دخول تاني"; return }
+        typeBusy = true
+        typeErr = null
+        scope.launch {
+            val res = runCatching {
+                withContext(Dispatchers.IO) {
+                    val arr = org.json.JSONArray()
+                    list.forEach { (n, pr) -> arr.put(JSONObject().put("name", n).put("price", pr)) }
+                    Supabase.patchProduct(acc, product.id, JSONObject().put("materials", arr))
+                }
+            }
+            typeBusy = false
+            res.onSuccess { types = list }.onFailure { e -> typeErr = e.message }
+        }
+    }
+
+    fun duplicateProduct() {
+        val acc = store?.access
+        if (acc.isNullOrBlank()) { Toast.makeText(ctx, "مفيش جلسة", Toast.LENGTH_SHORT).show(); return }
+        dupBusy = true
+        scope.launch {
+            val res = runCatching {
+                withContext(Dispatchers.IO) {
+                    val body = JSONObject()
+                    body.put("id", "new-" + System.currentTimeMillis())
+                    body.put("title", (name.trim().ifBlank { product.name }) + " (نسخة)")
+                    body.put("title_en", product.json.s("title_en"))
+                    body.put("price", priceText.toDoubleOrNull() ?: product.price)
+                    body.put("note", desc)
+                    body.put("category", if (category.isBlank()) JSONObject.NULL else category)
+                    body.put("photo_src", product.json.s("photo_src"))
+                    body.put("photo_url", product.json.opt("photo_url") ?: org.json.JSONArray())
+                    body.put("materials", product.json.opt("materials") ?: org.json.JSONArray())
+                    body.put("hidden", true)
+                    body.put("sort", product.json.optInt("sort", 99))
+                    body.put("created_at", nowIso())
+                    body.put("updated_at", nowIso())
+                    Supabase.insertProduct(acc, body)
+                }
+            }
+            dupBusy = false
+            res.onSuccess {
+                Toast.makeText(ctx, "اتعملت نسخة مخفية — عدّليها بعدين تظهر", Toast.LENGTH_LONG).show()
+                onBack()
+            }.onFailure { e -> Toast.makeText(ctx, e.message ?: "التكرار فشل", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    fun hideProduct() {
+        val acc = store?.access
+        if (acc.isNullOrBlank()) { Toast.makeText(ctx, "مفيش جلسة", Toast.LENGTH_SHORT).show(); return }
+        scope.launch {
+            val res = runCatching {
+                withContext(Dispatchers.IO) {
+                    Supabase.patchProduct(acc, product.id, JSONObject().put("hidden", true))
+                }
+            }
+            res.onSuccess {
+                visible = false
+                Toast.makeText(ctx, "اتشال من المتجر — مش متمسوح، ترجعيه من «ظاهر في المتجر»", Toast.LENGTH_LONG).show()
+            }.onFailure { e -> Toast.makeText(ctx, e.message ?: "مش اتشال", Toast.LENGTH_LONG).show() }
+        }
+    }
 
     val dirty = name != product.name ||
         priceText != (if (product.price > 0) trimNum(product.price) else "") ||
@@ -125,6 +213,20 @@ fun ProductEditScreen(
                 CircleButton(Icons.Filled.ArrowBack, onClick = onBack)
                 Spacer(Modifier.width(12.dp))
                 Text("تعديل منتج", color = Text1, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Box {
+                    CircleButton(Icons.Filled.MoreVert, onClick = { menuOpen = true })
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("تكرار المنتج", color = Text1) },
+                            enabled = !dupBusy,
+                            onClick = { menuOpen = false; duplicateProduct() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("حذف المنتج من المتجر", color = StLateFg) },
+                            onClick = { menuOpen = false; confirmHide = true }
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -327,6 +429,62 @@ fun ProductEditScreen(
 
             Spacer(Modifier.height(20.dp))
             AppCard(Modifier.fillMaxWidth()) {
+                Text("أنواع المنتج", color = Text1, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(2.dp))
+                Text("زي اللون أو المقاس، ولكل نوع سعر — بيتحفظ على طول", color = Text2, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                types.forEachIndexed { idx, t ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.first, color = Text1, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                        Text("${t.second.toInt()} ج.م", color = Text2, fontSize = 13.sp)
+                        TextButton(
+                            enabled = !typeBusy,
+                            onClick = { saveTypes(types.filterIndexed { i, _ -> i != idx }) }
+                        ) { Text("شيل", color = StLateFg, fontSize = 12.sp) }
+                    }
+                }
+                if (types.isEmpty()) {
+                    Text("مفيش أنواع — المنتج نوع واحد بسعر واحد", color = Text3, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        typeName, { typeName = it }, label = { Text("اسم النوع") },
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        typePrice, { typePrice = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("السعر") }, singleLine = true, modifier = Modifier.width(96.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        enabled = !typeBusy && typeName.isNotBlank() && (typePrice.toDoubleOrNull() ?: -1.0) >= 0,
+                        onClick = {
+                            val pr = typePrice.toDoubleOrNull() ?: 0.0
+                            saveTypes(types + (typeName.trim() to pr))
+                            typeName = ""
+                            typePrice = ""
+                        }
+                    ) { Text(if (typeBusy) "بيحفظ…" else "ضيف النوع", color = Accent) }
+                    typeErr?.let {
+                        Spacer(Modifier.width(8.dp))
+                        Text(it, color = StLateFg, fontSize = 11.5.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
+
+            if (confirmHide) {
+                HideProductDialog(
+                    onConfirm = { confirmHide = false; hideProduct() },
+                    onDismiss = { confirmHide = false }
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+            AppCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("ظاهر في المتجر", color = Text1, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -482,5 +640,26 @@ private fun MoneyField(value: String, onChange: (String) -> Unit, error: Boolean
             )
         }
         Text("ج.م", color = Text2, fontSize = 13.sp)
+    }
+}
+
+/** تأكيد حذف المنتج — الحذف إخفاء بس، ومكتوب ده في نص التأكيد. */
+@Composable
+internal fun HideProductDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("تحذفي المنتج من المتجر؟", color = Text1, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "هيتشال من المتجر على طول، ومش هيتمسح من الداتابيز. " +
+                "ترجعيه في أي وقت بمفتاح «ظاهر في المتجر».",
+            color = Text2, fontSize = 13.sp, lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.Button(onClick = onConfirm) {
+                Text("أيوه، شيله", color = Color.White, fontSize = 14.sp)
+            }
+            TextButton(onClick = onDismiss) { Text("لأ", color = Text2) }
+        }
     }
 }

@@ -601,6 +601,38 @@ object Supabase {
         }
     }
 
+    // ---------- العميلات (جدول glowly_customers) ----------
+    fun customers(access: String): JSONArray {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_customers?select=*&order=created_at.desc")
+            .addHeader("apikey", ANON).addHeader("Authorization", "Bearer $access")
+            .get().build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("قراءة العميلات", res.code, text)
+            return JSONArray(text)
+        }
+    }
+
+    /** إضافة عميلة — بيرجع الصف زي ما السيرفر حفظه */
+    fun insertCustomer(access: String, body: JSONObject): JSONObject {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_customers")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=representation")
+            .post(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) throw apiError("إضافة العميلة", res.code, text)
+            val arr = JSONArray(text)
+            if (arr.length() == 0) throw RuntimeException("السيرفر مردّش العميلة الجديدة")
+            return arr.getJSONObject(0)
+        }
+    }
+
     /** المصاريف كقائمة (يوم، مبلغ) — عشان تتقسّم على فترات مختلفة من غير ما نطلبها كل مرة */
     fun expensesList(access: String, fromIso: String): List<Pair<String, Double>> {
         val req = Request.Builder()

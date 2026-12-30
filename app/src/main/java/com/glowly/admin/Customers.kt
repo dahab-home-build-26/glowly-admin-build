@@ -35,6 +35,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 data class Customer(
     val name: String,
@@ -65,14 +73,50 @@ internal fun buildCustomers(allOrders: List<OrderRow>): List<Customer> =
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun CustomersScreen(orders: List<OrderRow>, loading: Boolean, onOpen: (Customer) -> Unit) {
+fun CustomersScreen(
+    store: SessionStore?,
+    orders: List<OrderRow>,
+    loading: Boolean,
+    onOpen: (Customer) -> Unit
+) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var savedRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var newOpen by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+
+    // العميلات اللي اتضافوا من اللوحة نفسها (جدول glowly_customers)
+    LaunchedEffect(reload) {
+        val acc = store?.access
+        if (acc.isNullOrBlank()) return@LaunchedEffect
+        runCatching { withContext(Dispatchers.IO) { Supabase.customers(acc) } }
+            .onSuccess { arr ->
+                savedRows = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }
+            }
+    }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
     var sort by remember { mutableStateOf("recent") }
     var sortOpen by remember { mutableStateOf(false) }
 
-    val all = remember(orders) { buildCustomers(orders) }
+    val all = remember(orders, savedRows) {
+        val derived = buildCustomers(orders)
+        val known = derived.map { it.phone }.toSet()
+        val extra = savedRows
+            .filter { it.s("phone").isNotBlank() && it.s("phone") !in known }
+            .map { row ->
+                Customer(
+                    name = row.s("name").ifBlank { "بدون اسم" },
+                    phone = row.s("phone"),
+                    orders = 0,
+                    total = 0.0,
+                    rest = 0.0,
+                    lastOrder = "",
+                    gifted = false
+                )
+            }
+        derived + extra
+    }
     val withRest = all.count { it.rest > 0.5 }
 
     val visible = all
@@ -94,6 +138,11 @@ fun CustomersScreen(orders: List<OrderRow>, loading: Boolean, onOpen: (Customer)
                 else -> list
             }
         }
+
+    if (newOpen) {
+        NewCustomerSheet(store = store, onClose = { newOpen = false }, onSaved = { newOpen = false; reload++ })
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp)) {
@@ -182,6 +231,103 @@ fun CustomersScreen(orders: List<OrderRow>, loading: Boolean, onOpen: (Customer)
             }
         }
 
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+        Box(Modifier.fillMaxWidth().background(Bg).padding(start = 20.dp, top = 10.dp, bottom = 10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(Accent)
+                    .clickable { newOpen = true }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("عميلة جديدة", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** إضافة عميلة لجدول glowly_customers — نفس المكان اللي بتيجي منه العميلات. */
+@Composable
+internal fun NewCustomerSheet(store: SessionStore?, onClose: () -> Unit, onSaved: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var extra by remember { mutableStateOf("") }
+    var gov by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onClose) { Text("رجوع", color = Text2, fontSize = 13.sp) }
+            Spacer(Modifier.width(8.dp))
+            Text("عميلة جديدة", color = Text1, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.material3.OutlinedTextField(name, { name = it }, label = { Text("الاسم") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' } },
+            label = { Text("التليفون") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(extra, { extra = it }, label = { Text("رقم احتياطي") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(gov, { gov = it }, label = { Text("المحافظة") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(address, { address = it }, label = { Text("العنوان") },
+            modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(note, { note = it }, label = { Text("ملاحظة") },
+            modifier = Modifier.fillMaxWidth())
+        err?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = StLateFg, fontSize = 12.5.sp, lineHeight = 18.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.Button(
+                enabled = !busy && name.isNotBlank() && phone.isNotBlank(),
+                onClick = {
+                    val acc = store?.access
+                    if (acc.isNullOrBlank()) {
+                        err = "مفيش جلسة — سجّلي دخول تاني"
+                    } else {
+                        busy = true
+                        err = null
+                        scope.launch {
+                            val res = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val body = org.json.JSONObject().apply {
+                                        put("name", name.trim())
+                                        put("phone", phone.trim())
+                                        put("extra_phones", org.json.JSONArray(listOf(extra.trim()).filter { it.isNotBlank() }))
+                                        put("governorate", gov.trim())
+                                        put("address", address.trim())
+                                        put("note", note.trim())
+                                        put("created_at", nowIso())
+                                        put("updated_at", nowIso())
+                                    }
+                                    Supabase.insertCustomer(acc, body)
+                                }
+                            }
+                            busy = false
+                            res.onSuccess {
+                                Toast.makeText(ctx, "اتضافت العميلة", Toast.LENGTH_SHORT).show()
+                                onSaved()
+                            }.onFailure { e -> err = e.message }
+                        }
+                    }
+                }
+            ) { Text(if (busy) "بيحفظ…" else "حفظ", color = Color.White) }
+            TextButton(onClick = onClose) { Text("إلغاء", color = Text2) }
+        }
+        Spacer(Modifier.height(30.dp))
     }
 }
 

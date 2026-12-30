@@ -159,6 +159,16 @@ class ShotTest {
     }
 
     @Test
+    fun newCustomer() = shotFull("39-new-customer", 900) {
+        NewCustomerSheet(store = SessionStore(rule.activity), onClose = {}, onSaved = {})
+    }
+
+    @Test
+    fun deleteProductConfirm() = shotFull("40-product-delete", 560) {
+        HideProductDialog(onConfirm = {}, onDismiss = {})
+    }
+
+    @Test
     fun profitScreen() {
         // البنود في الفيكستشر بالاسم مش بالـid، فالتكاليف بتتحط بالاسم
         val fixtureCosts = sample.flatMap { o ->
@@ -472,7 +482,7 @@ class ShotTest {
     @Test
     fun productEdit() {
         val store = SessionStore(rule.activity)
-        shot("07-product-edit", "products", 0, 1500) {
+        shot("07-product-edit", "products", 0, 2300) {
             ProductEditScreen(product = products[0], store = store, cost = 120.0, onBack = {}, onSaved = {})
         }
     }
@@ -484,7 +494,7 @@ class ShotTest {
     }
 
     @Test
-    fun customers() = shot("08-customers", "customers") { CustomersScreen(sample, false) {} }
+    fun customers() = shot("08-customers", "customers") { CustomersScreen(SessionStore(rule.activity), sample, false) {} }
 
     @Test
     fun more() {
