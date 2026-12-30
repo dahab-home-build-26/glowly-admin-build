@@ -158,6 +158,17 @@ class ShotTest {
         shot("03-orders", "orders", 2) { OrdersScreen(store, sample, false, null) {} }
     }
 
+    @Test
+    fun newOrder() = shotFull("37-new-order", 1700) {
+        NewOrderScreen(
+            store = SessionStore(rule.activity),
+            products = products,
+            costs = products.associate { it.id to 120.0 },
+            onCreated = {},
+            onBack = {}
+        )
+    }
+
     private fun shotFull(name: String, height: Int = 844, content: @Composable () -> Unit) {
         rule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
