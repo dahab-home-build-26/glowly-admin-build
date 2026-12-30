@@ -76,6 +76,7 @@ data class OrderRow(
 internal fun platformAr(s: String): String = when (s.trim().lowercase()) {
     "whatsapp", "wa", "واتساب", "واتس اب" -> "واتساب"
     "tiktok", "tik tok", "تيك توك", "تيكتوك" -> "تيك توك"
+    "messenger", "mssg", "ماسنجر", "مسنجر" -> "ماسنجر"
     "facebook", "fb", "فيسبوك", "فيس بوك" -> "فيسبوك"
     "instagram", "ig", "انستجرام", "إنستجرام" -> "انستجرام"
     "site", "website", "web", "store", "السايت", "الموقع" -> "السايت"
