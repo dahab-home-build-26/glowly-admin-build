@@ -169,12 +169,17 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (zoneErr) return fail(500, "settings_read_failed", { detail: zoneErr.message });
 
+  // العمود بيرجع JSONB (array) في المشروع ده، وبيرجع نص في مشاريع تانية — بنقبل الاتنين
+  const rawZones = zoneRow?.value;
   let zones: { gov: string; price: number }[] = [];
   try {
-    zones = JSON.parse((zoneRow?.value as string) ?? "[]");
+    if (typeof rawZones === "string") zones = JSON.parse(rawZones);
+    else if (Array.isArray(rawZones)) zones = rawZones as { gov: string; price: number }[];
+    else return fail(500, "shipping_zones_corrupt");
   } catch {
     return fail(500, "shipping_zones_corrupt");
   }
+  if (zones.length === 0) return fail(500, "shipping_zones_empty");
   const zone = zones.find((z) => str(z.gov) === governorate);
   if (!zone) {
     return fail(422, "unknown_governorate", {
