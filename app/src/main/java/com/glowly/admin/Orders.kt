@@ -379,9 +379,12 @@ internal fun profitOf(o: OrderRow, costs: Map<String, Double>): ProfitBreakdown 
     val shipProfit = if (charged != null && shipPaid != null) charged - shipPaid else null
     val orderProfit = productProfit?.let { it + (shipProfit ?: 0.0) }
     val paidMoney = orderPaid(o)
+    // المحقق بيتحسب لما فلوس تتحرك فعلًا: العميلة دفعت، أو دفعنا للبريد، أو الأوردر اتسلم.
+    // أوردر لسه ما دفعش ومفيش عليه شحن مدفوع = لسه مفيش فلوس اتحركت، مش صفر.
     val realized = when {
         cost == null -> null
-        paidMoney > 0 || o.status.equals("delivered", true) -> paidMoney - cost - (shipPaid ?: 0.0)
+        paidMoney > 0 || shipPaid != null || o.status.equals("delivered", true) ->
+            paidMoney - cost - (shipPaid ?: 0.0)
         else -> null
     }
     val expected = if (cost == null || total <= 0) null else total - cost - (shipPaid ?: 0.0)

@@ -223,30 +223,33 @@ fun ProfitScreen(
                         color = Text3, fontSize = 11.5.sp
                     )
                     Spacer(Modifier.height(8.dp))
-                    // الأول: الفلوس الحقيقية. المحقق = اللي اتقبض ناقص التكلفة والشحن المدفوع.
-                    Line("مكسب محقق (فلوس اتقبضت)", b.realized, bold = true)
-                    if (b.realized < 0) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "سالب لأنه دفع تكلفة المنتجات قبل ما الباقي يتقبض — ده الرقم الحقيقي مش باج",
-                            color = Text3, fontSize = 11.sp, lineHeight = 16.sp
-                        )
-                    }
+                    // التلاتة اللي منار طلبتهم: مكسب المنتج لوحده، والشحن لوحده، والنهائي
+                    SignedLine("مكسب المنتج", b.productProfit)
                     Spacer(Modifier.height(4.dp))
-                    Line("مكسب متوقع (لو الباقي اتقبض)", b.expected)
+                    if (b.shipUnknownCount > 0 && b.shipProfit == 0.0) {
+                        SignedLine("مكسب / خسارة الشحن", null, note = "لسه متحسبش")
+                    } else {
+                        SignedLine("مكسب / خسارة الشحن", b.shipProfit)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SignedLine("المكسب النهائي", b.orderProfit, bold = true)
                     if (b.expenses > 0) {
                         Spacer(Modifier.height(4.dp))
                         Line("المصاريف", -b.expenses)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("صافي المكسب", color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            num(b.net) + " ج.م",
-                            color = if (b.net >= 0) Accent else StLateFg,
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold
-                        )
+                    Spacer(Modifier.height(10.dp))
+                    Text("الفلوس", color = Text3, fontSize = 11.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Line("اتقبض", b.paidCollected)
+                    Spacer(Modifier.height(3.dp))
+                    Line("لسه عند الاستلام", b.stillDue)
+                    Spacer(Modifier.height(3.dp))
+                    Line("مكسب محقق (اتقبض − تكلفة − شحن مدفوع)", b.realized)
+                    Spacer(Modifier.height(3.dp))
+                    Line("مكسب متوقع (لو الباقي اتقبض)", b.expected)
+                    if (b.expenses > 0) {
+                        Spacer(Modifier.height(3.dp))
+                        Line("صافي بعد المصاريف", b.net)
                     }
                     Spacer(Modifier.height(10.dp))
                     Text("التفصيل", color = Text3, fontSize = 11.sp)
@@ -255,24 +258,9 @@ fun ProfitScreen(
                     Spacer(Modifier.height(3.dp))
                     Line("تكلفة المنتجات", -b.productCost)
                     Spacer(Modifier.height(3.dp))
-                    Line("مكسب المنتجات", b.productProfit)
-                    Spacer(Modifier.height(6.dp))
                     Line("الشحن المتحصل", b.shipCharged)
                     Spacer(Modifier.height(3.dp))
                     Line("الشحن المدفوع", -b.shipPaid)
-                    Spacer(Modifier.height(3.dp))
-                    if (b.shipUnknownCount == 0) {
-                        Line("مكسب الشحن", b.shipProfit)
-                    } else {
-                        Line("مكسب الشحن", null, note = "لسه متحسبش")
-                    }
-                    if (b.shipUnknownCount > 0) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "الشحن مش متسجل في ${b.shipUnknownCount} أوردر — مكسب الشحن مش محسوب فيهم",
-                            color = Text3, fontSize = 11.sp, lineHeight = 16.sp
-                        )
-                    }
                     if (b.unknownCostCount > 0) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -310,6 +298,28 @@ private fun Line(label: String, value: Double?, bold: Boolean = false, note: Str
                 color = if (value >= 0) Text1 else StLateFg,
                 fontSize = 12.5.sp,
                 fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
+    }
+}
+
+/** سطر مكسب بإشارة واضحة: + ٨٠ / − ٢٠ / — */
+@Composable
+private fun SignedLine(label: String, value: Double?, bold: Boolean = false, note: String = "") {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label, color = if (bold) Text1 else Text2,
+            fontSize = if (bold) 14.sp else 13.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal
+        )
+        Spacer(Modifier.weight(1f))
+        when {
+            value == null -> Text(note.ifBlank { "—" }, color = Text3, fontSize = 12.sp)
+            else -> Text(
+                (if (value >= 0) "+ " else "− ") + num(kotlin.math.abs(value)) + " ج.م",
+                color = if (value >= 0) Accent else StLateFg,
+                fontSize = if (bold) 15.sp else 13.5.sp,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
             )
         }
     }

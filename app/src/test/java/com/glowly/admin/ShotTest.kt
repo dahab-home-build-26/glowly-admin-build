@@ -169,6 +169,44 @@ class ShotTest {
     }
 
     @Test
+    fun profitRealNine() {
+        fun realRow(ref: String, total: Double, paid: Double, cost: Double?, charged: Double?, shipPaid: Double?): OrderRow {
+            val j = JSONObject()
+            j.put("ref", ref)
+            j.put("total", total)
+            j.put("paid_amount", paid)
+            j.put("upfront", paid)
+            j.put("deposit_amount", if (paid > 0) paid else JSONObject.NULL)
+            j.put("product_cost", cost ?: JSONObject.NULL)
+            j.put("ship_cost", charged ?: JSONObject.NULL)
+            j.put("ship_paid", shipPaid ?: JSONObject.NULL)
+            j.put("status", "confirmed")
+            j.put("created_at", iso(3))
+            return OrderRow(ref, ref, "عميلة", "01000000000", "confirmed", "%.0f".format(total), "whatsapp", "", j)
+        }
+        val nine = listOf(
+            realRow("GLW-4820", 260.0, 90.0, 100.0, 80.0, null),
+            realRow("GLW-6307", 290.0, 150.0, 100.0, 120.0, null),
+            realRow("GLW-3578", 250.0, 80.0, 100.0, 70.0, null),
+            realRow("GLW-6053", 265.0, 90.0, 100.0, 85.0, null),
+            realRow("GLW-1347", 250.0, 100.0, 100.0, 80.0, null),
+            realRow("GLW-6308", 620.0, 200.0, 385.0, 70.0, null),
+            realRow("GLW-7412", 290.0, 290.0, 100.0, 110.0, null),
+            realRow("GLW-2659", 240.0, 0.0, 80.0, 80.0, 80.0),
+            realRow("GLW-371240", 245.0, 0.0, null, 65.0, null)
+        )
+        shotFullReal("41-profit-real", 1750) {
+            ProfitScreen(
+                store = SessionStore(rule.activity),
+                orders = nine,
+                costs = emptyMap(),
+                onChanged = {},
+                onBack = {}
+            )
+        }
+    }
+
+    @Test
     fun profitScreen() {
         // البنود في الفيكستشر بالاسم مش بالـid، فالتكاليف بتتحط بالاسم
         val fixtureCosts = sample.flatMap { o ->
@@ -207,6 +245,19 @@ class ShotTest {
         }
         runCatching { rule.waitForIdle() }
         dump(name, rule.activity.findViewById(android.R.id.content), 390, height)
+    }
+
+    /** نفس shotFull بس من غير شريط «بيانات تجربة» — للأرقام الحقيقية */
+    private fun shotFullReal(name: String, height: Int = 844, content: @Composable () -> Unit) {
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme(typography = GlowlyTypography) {
+                    Surface(color = Bg, modifier = Modifier.fillMaxSize()) { content() }
+                }
+            }
+        }
+        runCatching { rule.waitForIdle() }
+        dump(name, rule.activity.findViewById(android.R.id.content), 390, height, strip = false)
     }
 
     private fun shotReal(name: String, height: Int = 844, content: @Composable () -> Unit) {
