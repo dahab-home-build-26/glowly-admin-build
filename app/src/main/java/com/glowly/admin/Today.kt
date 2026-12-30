@@ -58,7 +58,14 @@ internal fun firstLetter(name: String): String {
     return if (first.isLetter()) first.toString() else "؟"
 }
 
-internal fun num(v: Double): String = String.format(Locale.US, "%,.0f", v)
+/**
+ * رقم للعرض. بنلفّه في عزل LTR (FSI/PDI) عشان علامة السالب ما تتنقلش
+ * للجهة التانية في الواجهة العربي وتطلع "-812" بشكل "812-".
+ */
+internal fun num(v: Double): String {
+    val x = if (v == 0.0) 0.0 else v   // سالب صفر بيتعرض "-0" — بنطّشه
+    return "\u2066" + String.format(Locale.US, "%,.0f", x) + "\u2069"
+}
 
 /** اليوم — تصميم ميوز (v2). */
 @Composable
@@ -83,7 +90,7 @@ fun TodayScreen(
     // «كسبتي النهاردة» = المدفوع فعليًا للأوردرات اللي اتحدّثت النهاردة، بدون الملغي (زي ميوز)
     val todayUpdated = byUpdated[today].orEmpty()
     val todayMoney = todayUpdated.map { orderMoney(it, costs) }
-    val todayProfit = todayUpdated.map { orderProfit(it, costs) }
+    val todayProfit = todayUpdated.map { profitOf(it, costs).realized }
     val revenueToday = todayMoney.sumOf { it.revenue }
     val marginToday = if (todayProfit.any { it == null }) null else todayProfit.sumOf { it ?: 0.0 }
     val missingToday = todayProfit.count { it == null }
@@ -109,7 +116,7 @@ fun TodayScreen(
         updatedDay(d)?.let { !it.isBefore(monthStart) } == true
     }
     // مكسب الشهر = نفس معادلة «كسبتي» و«مكسب الأوردر» ناقص مصروفات الشهر
-    val monthProfit = monthOrders.map { orderProfit(it, costs) }
+    val monthProfit = monthOrders.map { profitOf(it, costs).realized }
     val monthMargin = if (monthProfit.any { it == null } || monthExpenses == null) null
         else monthProfit.sumOf { it ?: 0.0 } - (monthExpenses ?: 0.0)
 

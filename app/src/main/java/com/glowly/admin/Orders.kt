@@ -349,6 +349,58 @@ internal fun orderProfitExpected(o: OrderRow, costs: Map<String, Double>): Doubl
     return total - pc - shipFor(o)
 }
 
+/**
+ * مصدر واحد لكل أرقام المكسب في اللوحة. أي شاشة بتعرض مكسب بتقرا من هنا.
+ * المكسب = إجمالي الأوردر − تكلفة المنتج − الشحن المدفوع − المصاريف (المصاريف على مستوى الفترة مش الأوردر).
+ */
+internal data class ProfitBreakdown(
+    val itemsSale: Double?,     // مبيعات البنود (من غير شحن)
+    val productCost: Double?,   // تكلفة المنتجات
+    val productProfit: Double?, // مبيعات البنود − التكلفة
+    val shipCharged: Double?,   // الشحن المتحصل على العميلة
+    val shipPaid: Double?,      // الشحن اللي اتدفع للبريد
+    val shipProfit: Double?,    // المتحصل − المدفوع
+    val orderTotal: Double,     // إجمالي الأوردر زي ما هو متسجل
+    val orderProfit: Double?,   // مكسب المنتج + مكسب الشحن
+    val realized: Double?,      // المدفوع − التكلفة − الشحن المدفوع
+    val expected: Double?,      // الإجمالي − التكلفة − الشحن المدفوع
+    val costMissing: Boolean,
+    val shipMissing: Boolean
+)
+
+internal fun profitOf(o: OrderRow, costs: Map<String, Double>): ProfitBreakdown {
+    val cost = orderProductCost(o, costs)
+    val charged = orderShipCharged(o)
+    val shipPaid = orderShipPaid(o)
+    val total = o.total.toDoubleOrNull() ?: 0.0
+    val sale = orderItemsTotal(o)
+        ?: if (charged != null && total > 0) total - charged else total.takeIf { it > 0 }
+    val productProfit = if (cost != null && sale != null) sale - cost else null
+    val shipProfit = if (charged != null && shipPaid != null) charged - shipPaid else null
+    val orderProfit = productProfit?.let { it + (shipProfit ?: 0.0) }
+    val paidMoney = orderPaid(o)
+    val realized = when {
+        cost == null -> null
+        paidMoney > 0 || o.status.equals("delivered", true) -> paidMoney - cost - (shipPaid ?: 0.0)
+        else -> null
+    }
+    val expected = if (cost == null || total <= 0) null else total - cost - (shipPaid ?: 0.0)
+    return ProfitBreakdown(
+        itemsSale = sale,
+        productCost = cost,
+        productProfit = productProfit,
+        shipCharged = charged,
+        shipPaid = shipPaid,
+        shipProfit = shipProfit,
+        orderTotal = total,
+        orderProfit = orderProfit,
+        realized = realized,
+        expected = expected,
+        costMissing = cost == null,
+        shipMissing = charged != null && shipPaid == null
+    )
+}
+
 internal fun orderProfit(o: OrderRow, costs: Map<String, Double>): Double? {
     val manual = runCatching {
         if (o.json.has("manual_profit") && !o.json.isNull("manual_profit")) o.json.optDouble("manual_profit") else null
@@ -643,7 +695,7 @@ fun OrdersScreen(
                         items(rows, key = { it.id }) { o ->
                             OrderRowCard(
                                 o,
-                                profit = orderProfit(o, costs),
+                                profit = profitOf(o, costs).realized,
                                 selected = if (selecting) selected.contains(o.id) else null
                             ) {
                                 if (selecting) {

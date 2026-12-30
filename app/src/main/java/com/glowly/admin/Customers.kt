@@ -168,15 +168,10 @@ fun CustomersScreen(orders: List<OrderRow>, loading: Boolean, onOpen: (Customer)
                             if (all.isEmpty()) "لسه مفيش عملاء" else "مفيش نتائج",
                             color = Text1, fontSize = 17.sp, fontWeight = FontWeight.SemiBold
                         )
-                        Spacer(Modifier.height(16.dp))
-                        SecondaryButton(
-                            if (all.isEmpty()) "ضيفي أول عميلة" else "إلغاء الفلاتر",
-                            onClick = {
-                                if (all.isEmpty()) Toast.makeText(ctx, "إضافة عميلة — قريبًا", Toast.LENGTH_SHORT).show()
-                                else { filter = "all"; query = "" }
-                            },
-                            height = 44.dp
-                        )
+                        if (!all.isEmpty()) {
+                            Spacer(Modifier.height(16.dp))
+                            SecondaryButton("إلغاء الفلاتر", onClick = { filter = "all"; query = "" }, height = 44.dp)
+                        }
                     }
                 }
             } else {
@@ -187,19 +182,6 @@ fun CustomersScreen(orders: List<OrderRow>, loading: Boolean, onOpen: (Customer)
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
-        Box(Modifier.fillMaxWidth().background(Bg).padding(start = 20.dp, top = 10.dp, bottom = 10.dp)) {
-            Row(
-                Modifier.height(52.dp).clip(RoundedCornerShape(16.dp)).background(Accent)
-                    .clickable { Toast.makeText(ctx, "إضافة عميلة — قريبًا", Toast.LENGTH_SHORT).show() }
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("عميلة جديدة", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
     }
 }
 

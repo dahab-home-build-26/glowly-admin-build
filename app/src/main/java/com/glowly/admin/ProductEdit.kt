@@ -125,9 +125,6 @@ fun ProductEditScreen(
                 CircleButton(Icons.Filled.ArrowBack, onClick = onBack)
                 Spacer(Modifier.width(12.dp))
                 Text("تعديل منتج", color = Text1, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                CircleButton(Icons.Filled.MoreVert, onClick = {
-                    Toast.makeText(ctx, "تكرار وحذف المنتج — قريبًا", Toast.LENGTH_SHORT).show()
-                })
             }
 
             Spacer(Modifier.height(8.dp))
@@ -178,12 +175,12 @@ fun ProductEditScreen(
                 Box(
                     Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(Surface)
                         .border(1.dp, Border, RoundedCornerShape(14.dp))
-                        .clickable { Toast.makeText(ctx, "إضافة صورة — قريبًا", Toast.LENGTH_SHORT).show() },
+                        .clickable(enabled = !photoBusy) { pickPhoto.launch("image/*") },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Filled.Add, null, tint = Text3, modifier = Modifier.size(20.dp))
-                        Text("ضيفي", color = Text3, fontSize = 10.sp)
+                        Text(if (photoBusy) "بترفع…" else "ضيفي", color = Text3, fontSize = 10.sp)
                     }
                 }
             }
@@ -326,21 +323,6 @@ fun ProductEditScreen(
                 Spacer(Modifier.height(16.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("للمنتج أنواع مختلفة", color = Text1, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text("زي اللون أو المقاس، ولكل نوع سعر ومخزون", color = Text2, fontSize = 13.sp)
-                    }
-                    Switch(
-                        checked = false, onCheckedChange = {
-                            Toast.makeText(ctx, "أنواع المنتج — قريبًا", Toast.LENGTH_SHORT).show()
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White, checkedTrackColor = Accent,
-                            uncheckedThumbColor = Color.White, uncheckedTrackColor = Border
-                        )
-                    )
-                }
             }
 
             Spacer(Modifier.height(20.dp))

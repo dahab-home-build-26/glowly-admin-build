@@ -601,6 +601,25 @@ object Supabase {
         }
     }
 
+    /** المصاريف كقائمة (يوم، مبلغ) — عشان تتقسّم على فترات مختلفة من غير ما نطلبها كل مرة */
+    fun expensesList(access: String, fromIso: String): List<Pair<String, Double>> {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_expenses?select=amount,day&day=gte.$fromIso")
+            .addHeader("apikey", ANON).addHeader("Authorization", "Bearer $access")
+            .get().build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) return emptyList()
+            val arr = JSONArray(text)
+            val out = mutableListOf<Pair<String, Double>>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out += o.s("day").take(10) to o.optDouble("amount", 0.0)
+            }
+            return out
+        }
+    }
+
     fun orders(access: String): JSONArray {
         // كل الأوردرات — بترقيم صفحات، مش أول ٦٠ بس.
         val all = JSONArray()

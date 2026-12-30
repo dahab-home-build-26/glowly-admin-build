@@ -594,7 +594,7 @@ fun OrderDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("مكسب الأوردر", color = Text2, fontSize = 13.sp)
                         Spacer(Modifier.weight(1f))
-                        val profit = orderProfit(o, costs)
+                        val profit = profitOf(o, costs).orderProfit
                         if (profit != null) {
                             Text(money(profit), color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         } else {
@@ -808,86 +808,43 @@ fun OrderDetailScreen(
 
             item { Spacer(Modifier.height(20.dp)) }
             item {
-                val prodCost = orderProductCost(o, costs)
-                val shipPaidV = orderShipPaid(o)
-                val shipChargedV = orderShipCharged(o)
+                val b = profitOf(o, costs)
                 AppCard(Modifier.fillMaxWidth()) {
                     Text("المكسب", color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    if (prodCost == null) {
+                    if (b.costMissing) {
                         Text("غير محسوب — تكلفة المنتج ناقصة", color = Text2, fontSize = 12.5.sp)
                     } else {
-                        // مكسب محقق (من المدفوع) — بيظهر بس لما فيه مدفوع أو اتسلم
-                        val realized = orderProfitRealized(o, costs)
-                        if (realized != null) {
-                            Row(Modifier.fillMaxWidth()) {
-                                Text("مكسب محقق", color = Text2, fontSize = 12.5.sp)
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    num(realized) + " ج.م",
-                                    color = if (realized >= 0) Accent else StLateFg,
-                                    fontSize = 13.5.sp, fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                        }
-                        // مكسب متوقع (من إجمالي الأوردر) — مفيد لو الدفع عند الاستلام
-                        val expected = orderProfitExpected(o, costs)
-                        if (expected != null) {
-                            Row(Modifier.fillMaxWidth()) {
-                                Text(
-                                    if (shipIsEstimate(o)) "مكسب متوقع (الشحن تقديري)" else "مكسب متوقع",
-                                    color = Text2, fontSize = 12.5.sp
-                                )
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    num(expected) + " ج.م",
-                                    color = if (expected >= 0) Text1 else StLateFg,
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        val productProfit = orderPaid(o) - prodCost
-                        Row(Modifier.fillMaxWidth()) {
-                            Text("مكسب المنتج", color = Text2, fontSize = 12.5.sp)
-                            Spacer(Modifier.weight(1f))
+                        ProfitLine("مبيعات البنود", b.itemsSale)
+                        Spacer(Modifier.height(3.dp))
+                        ProfitLine("تكلفة المنتجات", b.productCost?.let { -it })
+                        Spacer(Modifier.height(3.dp))
+                        ProfitLine("مكسب المنتجات", b.productProfit, bold = true)
+                        Spacer(Modifier.height(6.dp))
+                        if (b.shipProfit != null) {
+                            ProfitLine("مكسب الشحن", b.shipProfit)
+                        } else if (b.shipMissing) {
                             Text(
-                                (if (productProfit >= 0) "+ " else "− ") + num(kotlin.math.abs(productProfit)),
-                                color = if (productProfit >= 0) Accent else StLateFg,
-                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                                "الشحن اللي اتدفع للبريد مش متسجل — مكسب الشحن مش محسوب",
+                                color = Text3, fontSize = 11.5.sp, lineHeight = 16.sp
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        if (shipChargedV != null && shipPaidV != null) {
-                            val diff = shipChargedV - shipPaidV
-                            Row(Modifier.fillMaxWidth()) {
-                                Text("الشحن", color = Text2, fontSize = 12.5.sp)
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    (if (diff >= 0) "مكسب شحن + " else "خسارة شحن − ") + num(kotlin.math.abs(diff)),
-                                    color = if (diff >= 0) Accent else StLateFg,
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                        } else if (shipPaidV != null || shipChargedV != null) {
-                            Text(
-                                "الشحن: " + listOfNotNull(
-                                    shipChargedV?.let { "على العميلة " + num(it) },
-                                    shipPaidV?.let { "دفعتيها " + num(it) }
-                                ).joinToString(" · ") + " — ناقص طرف للحساب",
-                                color = Text3, fontSize = 11.5.sp
-                            )
-                            Spacer(Modifier.height(4.dp))
+                        b.realized?.let {
+                            Spacer(Modifier.height(3.dp))
+                            ProfitLine("مكسب محقق (من المدفوع)", it)
                         }
-                        val totalProfit = productProfit - (shipPaidV ?: 0.0) + 0.0
+                        b.expected?.let {
+                            Spacer(Modifier.height(3.dp))
+                            ProfitLine(if (shipIsEstimate(o)) "مكسب متوقع (الشحن تقديري)" else "مكسب متوقع", it)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth()) {
                             Text("إجمالي المكسب", color = Text1, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.weight(1f))
+                            val tp = b.orderProfit ?: 0.0
                             Text(
-                                num(totalProfit) + " ج.م",
-                                color = if (totalProfit >= 0) Accent else StLateFg,
+                                num(tp) + " ج.م",
+                                color = if (tp >= 0) Accent else StLateFg,
                                 fontSize = 14.sp, fontWeight = FontWeight.Bold
                             )
                         }
@@ -1318,6 +1275,28 @@ internal fun ShipDetailsBody(
                 if (busy) "بيتحفظ…" else "حفظ",
                 { onSave(c.trim(), t.trim()) },
                 Modifier.weight(1f), enabled = !busy, height = 46.dp
+            )
+        }
+    }
+}
+
+/** سطر مكسب في شاشة الأوردر — نفس شكل صفحة المكسب. */
+@Composable
+private fun ProfitLine(label: String, value: Double?, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label, color = if (bold) Text1 else Text2, fontSize = 12.5.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal
+        )
+        Spacer(Modifier.weight(1f))
+        if (value == null) {
+            Text("—", color = Text3, fontSize = 12.sp)
+        } else {
+            Text(
+                num(value) + " ج.م",
+                color = if (value >= 0) Text1 else StLateFg,
+                fontSize = 12.5.sp,
+                fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium
             )
         }
     }

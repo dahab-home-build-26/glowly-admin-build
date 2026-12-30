@@ -31,9 +31,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * صفحة المكسب: بتسحب الأوردرات من السيرفر كل مرة تتفتح (مفيش كاش قديم)،
- * وتحسب لكل أوردر: مكسب = المدفوع − product_cost − ship_paid، وفرق الشحن لوحده،
- * والأوردرات الناقصة التكلفة في خانة «غير محسوب» مش صفر.
+ * صفحة المكسب. كل رقم فيها جاي من profitOf() — نفس الدالة اللي شاشة الأوردر بتستخدمها.
+ * المكسب = إجمالي الأوردر − تكلفة المنتج − الشحن اللي اتدفع − مصاريف الفترة.
  */
 @Composable
 fun ProfitScreen(
@@ -46,14 +45,26 @@ fun ProfitScreen(
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var expenses by remember { mutableStateOf<List<Pair<String, Double>>>(emptyList()) }
+
+    val today = LocalDate.now()
+    val yearStart = today.withDayOfYear(1)
 
     fun refresh() {
         loading = true
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { fetchOrders(store) }
-            }.onSuccess { fresh -> onChanged(fresh); error = null }
-                .onFailure { error = it.message }
+                withContext(Dispatchers.IO) {
+                    val fresh = fetchOrders(store)
+                    val acc = store.access
+                    val exp = if (acc.isNullOrBlank()) emptyList() else Supabase.expensesList(acc, yearStart.toString())
+                    fresh to exp
+                }
+            }.onSuccess { (fresh, exp) ->
+                onChanged(fresh)
+                expenses = exp
+                error = null
+            }.onFailure { error = it.message }
             loading = false
         }
     }
@@ -61,57 +72,117 @@ fun ProfitScreen(
     LaunchedEffect(Unit) { refresh() }
 
     val live = orders.filter { !isCanceled(it) }
-    val today = LocalDate.now()
     fun dateOf(o: OrderRow): LocalDate? =
         orderUpdated(o)?.atZoneSameInstant(ZoneId.systemDefault())?.toLocalDate()
+
+    data class Period(val label: String, val from: LocalDate, val to: LocalDate)
 
     data class Bucket(
         val label: String,
         val orders: List<OrderRow>,
-        val paid: Double,
+        val ordersTotal: Double,
+        val itemsSale: Double,
+        val productCost: Double,
         val productProfit: Double,
-        val shipDiff: Double,
-        val total: Double,
-        val unknownCount: Int,
-        val unknownPaid: Double
+        val shipCharged: Double,
+        val shipPaid: Double,
+        val shipProfit: Double,
+        val orderProfit: Double,
+        val realized: Double,
+        val expected: Double,
+        val paidCollected: Double,
+        val stillDue: Double,
+        val unknownRealizedCount: Int,
+        val expenses: Double,
+        val net: Double,
+        val unknownCostCount: Int,
+        val unknownCostTotal: Double,
+        val shipUnknownCount: Int
     )
 
-    fun bucket(label: String, list: List<OrderRow>): Bucket {
-        var paid = 0.0; var prod = 0.0; var ship = 0.0; var total = 0.0
-        var unknown = 0; var unknownPaid = 0.0
-        for (o in list) {
-            val p = orderPaid(o)
-            paid += p
-            val pc = orderProductCost(o, costs)
-            if (pc == null) {
-                unknown++; unknownPaid += p
-                continue
-            }
-            val sp = orderShipPaid(o) ?: 0.0
-            prod += p - pc
-            total += p - pc - sp
-            orderShipDiff(o)?.let { ship += it }
+    fun bucket(p: Period): Bucket {
+        val list = live.filter { o ->
+            val d = dateOf(o)
+            d != null && !d.isBefore(p.from) && !d.isAfter(p.to)
         }
-        return Bucket(label, list, paid, prod, ship, total, unknown, unknownPaid)
+        var ordersTotal = 0.0
+        var sale = 0.0
+        var cost = 0.0
+        var prodProfit = 0.0
+        var charged = 0.0
+        var paidShip = 0.0
+        var shipProfit = 0.0
+        var orderProfit = 0.0
+        var unknown = 0
+        var unknownTotal = 0.0
+        var shipUnknown = 0
+        var realized = 0.0
+        var expected = 0.0
+        var collected = 0.0
+        var stillDue = 0.0
+        var unknownRealized = 0
+        for (o in list) {
+            val b = profitOf(o, costs)
+            ordersTotal += b.orderTotal
+            b.itemsSale?.let { sale += it }
+            b.shipCharged?.let { charged += it }
+            b.shipPaid?.let { paidShip += it }
+            b.shipProfit?.let { shipProfit += it }
+            if (b.costMissing) {
+                unknown++
+                unknownTotal += b.orderTotal
+                unknownRealized++
+            } else {
+                b.productCost?.let { cost += it }
+                b.productProfit?.let { prodProfit += it }
+                b.orderProfit?.let { orderProfit += it }
+            }
+            val got = orderPaid(o)
+            collected += got
+            stillDue += (b.orderTotal - got).coerceAtLeast(0.0)
+            // المحقق = فلوس اتقبضت فعلًا ناقص التكلفة والشحن المدفوع
+            b.realized?.let { realized += it }
+            // المتوقع = لو الباقي كله اتقبض
+            b.expected?.let { expected += it }
+        }
+        val exp = expenses.filter { (day, _) ->
+            val d = runCatching { LocalDate.parse(day.take(10)) }.getOrNull()
+            d != null && !d.isBefore(p.from) && !d.isAfter(p.to)
+        }.sumOf { it.second }
+        return Bucket(
+            label = p.label,
+            orders = list,
+            ordersTotal = ordersTotal,
+            itemsSale = sale,
+            productCost = cost,
+            productProfit = prodProfit,
+            shipCharged = charged,
+            shipPaid = paidShip,
+            shipProfit = shipProfit,
+            orderProfit = orderProfit,
+            realized = realized,
+            expected = expected,
+            paidCollected = collected,
+            stillDue = stillDue,
+            unknownRealizedCount = unknownRealized,
+            expenses = exp,
+            net = realized - exp,
+            unknownCostCount = unknown,
+            unknownCostTotal = unknownTotal,
+            shipUnknownCount = shipUnknown
+        )
     }
 
     val weekStart = today.minusDays((today.dayOfWeek.value - 1).toLong())
     val monthStart = today.withDayOfMonth(1)
-    val yearStart = today.withDayOfYear(1)
     val lastMonthStart = monthStart.minusMonths(1)
 
     val buckets = listOf(
-        bucket("النهاردة", live.filter { dateOf(it) == today }),
-        bucket("الأسبوع", live.filter { dateOf(it)?.isAfter(weekStart.minusDays(1)) == true }),
-        bucket("الشهر", live.filter { dateOf(it)?.isAfter(monthStart.minusDays(1)) == true }),
-        bucket("السنة", live.filter { dateOf(it)?.isAfter(yearStart.minusDays(1)) == true }),
-        bucket(
-            "تقفيل الشهر اللي فات",
-            live.filter {
-                val d = dateOf(it)
-                d != null && !d.isBefore(lastMonthStart) && d.isBefore(monthStart)
-            }
-        )
+        bucket(Period("النهاردة", today, today)),
+        bucket(Period("الأسبوع", weekStart, today)),
+        bucket(Period("الشهر", monthStart, today)),
+        bucket(Period("السنة", yearStart, today)),
+        bucket(Period("الشهر اللي فات", lastMonthStart, monthStart.minusDays(1)))
     )
 
     LazyColumn(
@@ -129,8 +200,8 @@ fun ProfitScreen(
                 }
             }
             Text(
-                "بيتسحب من السيرفر كل مرة — مفيش أرقام قديمة. " +
-                    "المكسب = المدفوع − تكلفة المنتج − الشحن اللي اتدفع.",
+                "المكسب المحقق = اللي اتقبض فعلًا − تكلفة المنتج − الشحن اللي اتدفع − المصاريف. " +
+                    "الباقي عند الاستلام مش فلوس في الإيد، عشان كده بيتعرض لوحده كـ«متوقع».",
                 color = Text3, fontSize = 12.sp, lineHeight = 18.sp
             )
             error?.let {
@@ -145,25 +216,67 @@ fun ProfitScreen(
                 AppCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Text(b.label, color = Text1, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(2.dp))
-                    Text("${b.orders.size} أوردر · مدفوع ${num(b.paid)} ج.م", color = Text3, fontSize = 11.5.sp)
+                    Text("${b.orders.size} أوردر · إجمالي ${num(b.ordersTotal)} ج.م", color = Text3, fontSize = 11.5.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "اتقبض ${num(b.paidCollected)} · لسه عند الاستلام ${num(b.stillDue)} ج.م",
+                        color = Text3, fontSize = 11.5.sp
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Line("مكسب المنتجات", b.productProfit)
+                    // الأول: الفلوس الحقيقية. المحقق = اللي اتقبض ناقص التكلفة والشحن المدفوع.
+                    Line("مكسب محقق (فلوس اتقبضت)", b.realized, bold = true)
+                    if (b.realized < 0) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "سالب لأنه دفع تكلفة المنتجات قبل ما الباقي يتقبض — ده الرقم الحقيقي مش باج",
+                            color = Text3, fontSize = 11.sp, lineHeight = 16.sp
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
-                    Line("مكسب/خسارة الشحن", b.shipDiff)
-                    Spacer(Modifier.height(6.dp))
+                    Line("مكسب متوقع (لو الباقي اتقبض)", b.expected)
+                    if (b.expenses > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        Line("المصاريف", -b.expenses)
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("الإجمالي", color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("صافي المكسب", color = Text1, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         Text(
-                            num(b.total) + " ج.م",
-                            color = if (b.total >= 0) Accent else StLateFg,
+                            num(b.net) + " ج.م",
+                            color = if (b.net >= 0) Accent else StLateFg,
                             fontSize = 15.sp, fontWeight = FontWeight.Bold
                         )
                     }
-                    if (b.unknownCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("التفصيل", color = Text3, fontSize = 11.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Line("مبيعات البنود", b.itemsSale)
+                    Spacer(Modifier.height(3.dp))
+                    Line("تكلفة المنتجات", -b.productCost)
+                    Spacer(Modifier.height(3.dp))
+                    Line("مكسب المنتجات", b.productProfit)
+                    Spacer(Modifier.height(6.dp))
+                    Line("الشحن المتحصل", b.shipCharged)
+                    Spacer(Modifier.height(3.dp))
+                    Line("الشحن المدفوع", -b.shipPaid)
+                    Spacer(Modifier.height(3.dp))
+                    if (b.shipUnknownCount == 0) {
+                        Line("مكسب الشحن", b.shipProfit)
+                    } else {
+                        Line("مكسب الشحن", null, note = "لسه متحسبش")
+                    }
+                    if (b.shipUnknownCount > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "الشحن مش متسجل في ${b.shipUnknownCount} أوردر — مكسب الشحن مش محسوب فيهم",
+                            color = Text3, fontSize = 11.sp, lineHeight = 16.sp
+                        )
+                    }
+                    if (b.unknownCostCount > 0) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "غير محسوب: ${b.unknownCount} أوردر (مدفوع ${num(b.unknownPaid)} ج.م) — تكلفة المنتج ناقصة",
+                            "غير محسوب: ${b.unknownCostCount} أوردر (إجمالي ${num(b.unknownCostTotal)} ج.م) — تكلفة المنتج ناقصة",
                             color = Text2, fontSize = 11.5.sp, lineHeight = 17.sp
                         )
                     }
@@ -182,14 +295,22 @@ fun ProfitScreen(
 }
 
 @Composable
-private fun Line(label: String, value: Double) {
+private fun Line(label: String, value: Double?, bold: Boolean = false, note: String = "") {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Text2, fontSize = 12.5.sp)
-        Spacer(Modifier.weight(1f))
         Text(
-            num(value) + " ج.م",
-            color = if (value >= 0) Text1 else StLateFg,
-            fontSize = 12.5.sp, fontWeight = FontWeight.Medium
+            label, color = if (bold) Text1 else Text2, fontSize = 12.5.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal
         )
+        Spacer(Modifier.weight(1f))
+        if (value == null) {
+            Text(note.ifBlank { "—" }, color = Text3, fontSize = 12.sp)
+        } else {
+            Text(
+                num(value) + " ج.م",
+                color = if (value >= 0) Text1 else StLateFg,
+                fontSize = 12.5.sp,
+                fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
     }
 }

@@ -159,6 +159,24 @@ class ShotTest {
     }
 
     @Test
+    fun profitScreen() {
+        // البنود في الفيكستشر بالاسم مش بالـid، فالتكاليف بتتحط بالاسم
+        val fixtureCosts = sample.flatMap { o ->
+            val arr = runCatching { JSONArray(o.json.s("items_json")) }.getOrNull() ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() } }
+        }.distinct().associateWith { 100.0 }
+        shotFull("38-profit", 1500) {
+            ProfitScreen(
+                store = SessionStore(rule.activity),
+                orders = sample,
+                costs = fixtureCosts,
+                onChanged = {},
+                onBack = {}
+            )
+        }
+    }
+
+    @Test
     fun newOrder() = shotFull("37-new-order", 1700) {
         NewOrderScreen(
             store = SessionStore(rule.activity),
