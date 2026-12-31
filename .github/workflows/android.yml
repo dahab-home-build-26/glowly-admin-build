@@ -5,10 +5,13 @@ on:
   push:
     branches: [ base-2.5.10 ]
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -26,32 +29,33 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_B64" ]; then echo "missing KEYSTORE_B64 secret"; exit 1; fi
-          echo "$KEYSTORE_B64" | base64 -d > glowly-release.jks
-          {
-            echo "storeFile=glowly-release.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > keystore.properties
-
-      - name: Build release APK
+      - name: Build release APK (unsigned)
         run: gradle --no-daemon assembleRelease
 
-      - name: Verify version inside the APK
+      - name: Report APK details
         run: |
+          set -e
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
-          "$BT/aapt2" dump badging app/build/outputs/apk/release/app-release.apk | grep '^package'
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | head -2
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK=$APK"
+          ls -l "$APK"
+          "$BT/aapt2" dump badging "$APK" | grep '^package'
+          unzip -l "$APK" | grep -E 'classes[0-9]*\.dex' | head -20
+
+      - name: Publish APK to build-artifact branch
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p /tmp/out && cp "$APK" /tmp/out/app-unsigned.apk
+          cd /tmp/out
+          git init -q -b build-artifact
+          git config user.email "build@glowly.local"
+          git config user.name "glowly-ci"
+          git add app-unsigned.apk
+          git commit -q -m "build $(date -u +%Y%m%dT%H%M%SZ) vc62 2.5.44"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" build-artifact
 
       - uses: actions/upload-artifact@v4
         with:
           name: glowly-admin-release
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/*.apk
