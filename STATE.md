@@ -36,3 +36,15 @@ Single command window ~118s. A cold compileReleaseKotlin is ~100-110s, so packag
 4. Base = the last good APK unpacked (resources + assets + manifest); replace classes*.dex, drop META-INF signatures.
 5. Patch the binary manifest's versionCode int and versionName string (same-length swap) — verified safe; the break was the arsc, not the manifest.
 6. Zip with `resources.arsc` STORED, everything else deflated; then `zipalign -f -p 4`, then `apksigner sign`.
+
+## 2026-12-31 — سبب «التطبيق غير مثبت» (مهم)
+كل نسخ الـAPK اليدوية كانت بتسمّي ملفات الدكس classes1.dex وclasses2.dex… من غير classes.dex.
+أندرويد بيرفض الحزمة لو مفيش classes.dex (الملف الأساسي) — الرسالة على الموبايل بتبقى «التطبيق غير مثبت»،
+بينما aapt2/apksigner/zipalign كلهم بيعدّوا. القاعدة: أول ملف = classes.dex، وبعدين classes2.dex، classes3.dex…
+
+النسخ المصلّحة:
+- /downloads/glowly-admin-dexonly41-fixed.apk  vc59/2.5.41  md5 b0e76bdbd288885b9ccc046dc04ec232
+- /downloads/glowly-admin-2.5.44-fixed.apk     vc62/2.5.44  md5 6a7c23cbc592caa554d1326b8f76cf19
+
+كذلك: keystore هو /workspace/glowly-app/glowly-release.jks (مش keystore.jks)، والباسوردات في keystore.properties،
+وبنية build-tools في /workspace/android/sdk/build-tools/34.0.0.
