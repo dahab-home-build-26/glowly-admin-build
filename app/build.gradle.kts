@@ -35,6 +35,7 @@ android {
     }
     buildTypes {
         release {
+            // R8 جرّبناه مرة: بيدخل بعد الكومبايل فبيتقطع برضه (شوف STATE.md)
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
         }
