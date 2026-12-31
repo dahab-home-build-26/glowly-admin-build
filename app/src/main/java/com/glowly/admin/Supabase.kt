@@ -601,6 +601,42 @@ object Supabase {
         }
     }
 
+    // ---------- سجل تعديلات الأوردر ----------
+    fun orderEdits(access: String, orderId: String): JSONArray {
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_order_edits?select=field,old_value,new_value,at&order_id=eq.${java.net.URLEncoder.encode(orderId, "UTF-8")}&order=at.desc")
+            .addHeader("apikey", ANON).addHeader("Authorization", "Bearer $access")
+            .get().build()
+        http.newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) return JSONArray()
+            return runCatching { JSONArray(text) }.getOrDefault(JSONArray())
+        }
+    }
+
+    fun addOrderEdit(access: String, orderId: String, field: String, old: String, new: String) {
+        if (old == new) return
+        val body = JSONObject().apply {
+            put("order_id", orderId)
+            put("field", field)
+            put("old_value", old)
+            put("new_value", new)
+            put("at", nowIso())
+        }
+        val req = Request.Builder()
+            .url("$URL/rest/v1/glowly_order_edits")
+            .addHeader("apikey", ANON)
+            .addHeader("Authorization", "Bearer $access")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=minimal")
+            .post(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { res ->
+            res.body?.string()
+            if (!res.isSuccessful) throw apiError("تسجيل التعديل", res.code, "")
+        }
+    }
+
     // ---------- العميلات (جدول glowly_customers) ----------
     fun customers(access: String): JSONArray {
         val req = Request.Builder()

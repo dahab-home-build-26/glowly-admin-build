@@ -181,6 +181,13 @@ fun OrderEditDialog(
                             val acc = store?.access ?: throw RuntimeException("مفيش جلسة — سجّلي دخول تاني")
                             try {
                                 Supabase.patchOrder(acc, order.id, body)
+                                // سجل التعديلات: بنسجّل اللي اتغيّر فعلًا بس
+                                runCatching {
+                                    Supabase.addOrderEdit(acc, order.id, "الإجمالي", order.json.s("total"), (total.toDoubleOrNull() ?: 0.0).toString())
+                                    Supabase.addOrderEdit(acc, order.id, "المدفوع", order.json.s("upfront"), (upfront.toDoubleOrNull() ?: 0.0).toString())
+                                    Supabase.addOrderEdit(acc, order.id, "الباقي", order.json.s("rest"), (rest.toDoubleOrNull() ?: 0.0).toString())
+                                    Supabase.addOrderEdit(acc, order.id, "ملاحظة", order.json.s("notes"), notes.trim())
+                                }
                             } catch (e: Exception) {
                                 val m = (e.message ?: "")
                                 if (m.contains("42703") || m.contains("column")) {

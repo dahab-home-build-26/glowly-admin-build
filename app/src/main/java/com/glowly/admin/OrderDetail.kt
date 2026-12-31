@@ -209,6 +209,23 @@ fun OrderDetailScreen(
     var customerPhotoUrl by remember(order.id) { mutableStateOf("") }
     var eyePhotoUrl by remember(order.id) { mutableStateOf("") }
     var transferUrl by remember(order.id) { mutableStateOf("") }
+    var designUrl by remember(order.id) { mutableStateOf("") }
+    var designBusy by remember { mutableStateOf(false) }
+    var designErr by remember { mutableStateOf("") }
+    var editLog by remember(order.id) { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+
+    LaunchedEffect(order.id) {
+        val acc = store?.access
+        if (!acc.isNullOrBlank()) {
+            runCatching { withContext(Dispatchers.IO) { Supabase.orderEdits(acc, order.id) } }
+                .onSuccess { arr ->
+                    editLog = (0 until arr.length()).mapNotNull { i ->
+                        val e = arr.optJSONObject(i) ?: return@mapNotNull null
+                        Triple(e.s("field"), e.s("old_value"), e.s("new_value"))
+                    }
+                }
+        }
+    }
     LaunchedEffect(order.id, store?.access) {
         val acc = store?.access
         suspend fun sign(path: String): String {
@@ -241,6 +258,7 @@ fun OrderDetailScreen(
         // خانة العين بتاخد eye_photo_url بس — مفيش اسكرين شات واتساب مكانها
         eyePhotoUrl = resolve(eyeRaw).ifBlank { publicUrl(eyeRaw) }
         transferUrl = resolve(transferRaw).ifBlank { publicUrl(transferRaw) }
+        designUrl = resolve(o.json.s("design_url")).ifBlank { publicUrl(o.json.s("design_url")) }
     }
     var expFrom by remember(order.id) { mutableStateOf(o.json.s("expected_from").take(10)) }
     var expTo by remember(order.id) { mutableStateOf(o.json.s("expected_to").take(10)) }
@@ -264,17 +282,21 @@ fun OrderDetailScreen(
         val acc = store?.access
         if (acc.isNullOrBlank()) {
             val msg = "مفيش جلسة مسجّلة — سجّلي دخول تاني"
-            if (kind == "proof") proofErr = msg else eyeErr = msg
+            if (kind == "proof") proofErr = msg else if (kind == "eye") eyeErr = msg else designErr = msg
             return
         }
-        if (kind == "proof") { proofBusy = true; proofErr = "" } else { eyeBusy = true; eyeErr = "" }
+        if (kind == "proof") { proofBusy = true; proofErr = "" } else if (kind == "eye") { eyeBusy = true; eyeErr = "" } else { designBusy = true; designErr = "" }
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
                     val bytes = OrderPhotos.compress(ctx, uri)
                     val path = OrderPhotos.path(o.id, kind)
                     Supabase.uploadObject(acc, OrderPhotos.BUCKET, path, bytes, "image/jpeg")
-                    val col = if (kind == "proof") "review_screenshot_url" else "eye_photo_url"
+                    val col = when (kind) {
+                        "proof" -> "review_screenshot_url"
+                        "eye" -> "eye_photo_url"
+                        else -> "design_url"
+                    }
                     Supabase.patchOrder(acc, o.id, JSONObject().put(col, path))
                     // تحقق: نقرا الأوردر من السيرفر ونرجّع القيمة اللي اتحفظت فعلًا
                     val fresh = runCatching { fetchOrders(store!!) }.getOrNull()
@@ -285,16 +307,16 @@ fun OrderDetailScreen(
                     shown
                 }
             }
-            if (kind == "proof") proofBusy = false else eyeBusy = false
+            if (kind == "proof") proofBusy = false else if (kind == "eye") eyeBusy = false else designBusy = false
             res.fold(
                 onSuccess = { url ->
-                    if (kind == "proof") transferUrl = url else eyePhotoUrl = url
+                    if (kind == "proof") transferUrl = url else if (kind == "eye") eyePhotoUrl = url else designUrl = url
                     Toast.makeText(ctx, "الصورة اترفعت", Toast.LENGTH_SHORT).show()
                     onChanged(o.id)
                 },
                 onFailure = { e ->
                     val msg = e.message ?: "الرفع فشل"
-                    if (kind == "proof") proofErr = msg else eyeErr = msg
+                    if (kind == "proof") proofErr = msg else if (kind == "eye") eyeErr = msg else designErr = msg
                 }
             )
         }
@@ -302,6 +324,9 @@ fun OrderDetailScreen(
 
     val pickProof = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
         if (u != null) uploadPhoto("proof", u)
+    }
+    val pickDesign = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) uploadPhoto("design", u)
     }
     val pickEye = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
         if (u != null) uploadPhoto("eye", u)
@@ -753,6 +778,36 @@ fun OrderDetailScreen(
                     onPick = { pickEye.launch("image/*") },
                     onView = { photoOpen = true }
                 )
+            }
+
+            item { Spacer(Modifier.height(12.dp)) }
+            item {
+                PhotoUploadCard(
+                    title = "صورة التصميم",
+                    url = designUrl,
+                    busy = designBusy,
+                    error = designErr,
+                    onPick = { pickDesign.launch("image/*") },
+                    onView = { }
+                )
+            }
+
+            if (editLog.isNotEmpty()) {
+                item { Spacer(Modifier.height(20.dp)) }
+                item { SectionTitle("سجل التعديلات") }
+                item { Spacer(Modifier.height(8.dp)) }
+                editLog.forEach { (f, oldV, newV) ->
+                    item {
+                        AppCard(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                            Text(f, color = Text1, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                (if (oldV.isBlank()) "—" else oldV) + "  ←  " + (if (newV.isBlank()) "—" else newV),
+                                color = Text2, fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
             }
 
             run {
