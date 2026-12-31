@@ -48,3 +48,17 @@ Single command window ~118s. A cold compileReleaseKotlin is ~100-110s, so packag
 
 كذلك: keystore هو /workspace/glowly-app/glowly-release.jks (مش keystore.jks)، والباسوردات في keystore.properties،
 وبنية build-tools في /workspace/android/sdk/build-tools/34.0.0.
+
+## 2026-12-31 (later) — R$ classes fix + Gradle status
+سبب الكراش: كلاسات R$ مكانتش في الـdex (الكود بيوصلها بـsget من R$font وغيره → NoClassDefFound في ThemeKt.<clinit>).
+الحل اللي اشتغل: d8 على الـR.jar اللي Gradle ولّده:
+  /workspace/glowly-app/app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/release/processReleaseResources/R.jar
+  → /tmp/rdex/classes.dex (206 كلاس) → classes12.dex جوه حزمة 2.5.44 المصلّحة.
+النتيجة: /downloads/glowly-admin-2.5.44-r12.apk md5 44a26d7919fec50972132e4b9a981f94.
+فحص المراجع: 1405 مرجع، صفر ناقص؛ 206/206 كلاس R؛ صفر تكرار؛ arsc Stored؛ v2+v3.
+
+حالة Gradle على البيئة: بيشتغل بعد ضبط JAVA_HOME=/workspace/android/jdk-17.0.21.1+2
+وgradle من /workspace/gradle-8.7/bin/gradle (مفيش gradlew في المستودع).
+الtasks بتخلص لحد dexBuilderRelease اللي محتاج أكتر من 110 ثانية (حد الأمر 120)، وبعد أي قتل
+الـdaemon بيمسك قفل فالأمر اللي بعده يضيع مستني. CI جاهز في .github/workflows/android.yml بس
+محتاج remote + توكن GitHub.
