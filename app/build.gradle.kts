@@ -38,6 +38,10 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
         }
+        // نسخة التطوير بتتوقّع بنفس مفتاح الإصدار عشان تتركّب فوق النسخة القديمة
+        debug {
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
