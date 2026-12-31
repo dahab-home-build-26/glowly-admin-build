@@ -20,3 +20,19 @@ Single command window ~118s. A cold compileReleaseKotlin is ~100-110s, so packag
 
 ## Never ship
 /downloads/glowly-admin-STALE-stamped-2.5.41-vc59-do-not-ship.apk (filename says 2.5.43, inside is 2.5.41/vc59).
+
+## Verification checklist for every APK (permanent)
+1. `unzip -v <apk> | grep resources.arsc` → must be **Stored**, never Defl. A deflated arsc installs nowhere: Android shows «حدثت مشكلة أثناء تحميل الحزمة» while aapt2/apksigner still pass. This was the 2.5.43 break.
+2. `aapt2 dump badging` → versionCode/versionName as intended.
+3. `apksigner verify --min-sdk-version 24 --max-sdk-version 34 --print-certs` → correct signer.
+4. `zipalign -c 4` → exit 0.
+5. `aapt2 dump xmltree --file AndroidManifest.xml` → reads clean, versionCode is an int.
+6. Grep the dex for a string that only exists in the new code.
+
+## Manual packaging recipe that works on this box (1 vCPU, ~118 s per command)
+1. `gradle --offline --configuration-cache --max-workers=1 compileReleaseKotlin` (may need several attempts; a successful run leaves classes in `app/build/tmp/kotlin-classes/release`).
+2. d8 in batches of 200 class files, positional args (NOT --file-list): `d8 --min-api 26 --lib $ANDROID_HOME/platforms/android-34/android.jar --output out $(cat batch.txt)` → rename each output to classesN.dex. 8 batches ≈ 45 s.
+3. Reuse `app/build/intermediates/external_libs_dex/release/mergeExtDexRelease/classes*.dex` for the libraries.
+4. Base = the last good APK unpacked (resources + assets + manifest); replace classes*.dex, drop META-INF signatures.
+5. Patch the binary manifest's versionCode int and versionName string (same-length swap) — verified safe; the break was the arsc, not the manifest.
+6. Zip with `resources.arsc` STORED, everything else deflated; then `zipalign -f -p 4`, then `apksigner sign`.
