@@ -34,6 +34,10 @@ object Prefs {
     fun lockOnOpen(c: Context): Boolean = sp(c).getBoolean("lock_on_open", false)
     fun setLockOnOpen(c: Context, v: Boolean) { sp(c).edit().putBoolean("lock_on_open", v).apply() }
 
+    /** بداية دورة عداد المكسب الحالية (epoch millis). 0 = مفيش دورة جديدة لسه. */
+    fun profitResetAt(c: Context): Long = sp(c).getLong("profit_reset_at", 0L)
+    fun setProfitResetAt(c: Context, v: Long) { sp(c).edit().putLong("profit_reset_at", v).apply() }
+
     fun supportPhone(c: Context): String = sp(c).getString("supportPhone", "201065794778") ?: "201065794778"
     fun setSupportPhone(c: Context, v: String) { sp(c).edit().putString("supportPhone", v.filter { it.isDigit() }).apply() }
 }

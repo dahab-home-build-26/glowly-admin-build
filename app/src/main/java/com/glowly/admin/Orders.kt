@@ -404,15 +404,48 @@ internal fun profitOf(o: OrderRow, costs: Map<String, Double>): ProfitBreakdown 
     )
 }
 
-internal fun orderProfit(o: OrderRow, costs: Map<String, Double>): Double? {
-    val manual = runCatching {
-        if (o.json.has("manual_profit") && !o.json.isNull("manual_profit")) o.json.optDouble("manual_profit") else null
-    }.getOrNull()
-    if (manual != null) return manual
-    // المكسب = المدفوع فعليًا − تكلفة المنتج − الشحن اللي اتدفع
-    val productCost = orderProductCost(o, costs) ?: return null
-    val shipPaid = orderShipPaid(o) ?: 0.0
-    return orderPaid(o) - productCost - shipPaid
+/** مراحل ما بعد الشحن — الأوردر فيها يعتبر خرج من قائمة الشغل اليومي. */
+internal fun isPostShip(o: OrderRow): Boolean = tabKeyOf(o) in listOf("shipped", "courier", "delivered")
+
+/** الأوردر لسه في مرحلة قبل الشحن (جديد / مؤكد / اتجهز). */
+internal fun isPreShip(o: OrderRow): Boolean = tabKeyOf(o) in listOf("new", "confirmed", "prepared")
+
+/**
+ * دورة عداد المكسب: الأوردر بيتعد في العداد الجديد لو اتحدّث بعد آخر تصفير.
+ * التصفير بيحصل لما آخر أوردر قبل الشحن يتأكد شحنه — واللي اتشحن قبله بيقفل على الرقم اللي كان.
+ */
+internal fun inProfitCycle(o: OrderRow, resetAt: Long): Boolean {
+    if (resetAt <= 0L) return true
+    val at = orderUpdated(o)?.toInstant()?.toEpochMilli() ?: 0L
+    return at >= resetAt
+}
+
+/**
+ * مكسب الأوردر = الرقم اللي منار كتبته بإيديها في manual_profit، بالموجب أو بالسالب، زي ما هو.
+ * مفيش أي حسبة أوتوماتيك هنا: لو الخانة فاضية النتيجة null («غير محسوب»).
+ */
+internal fun orderProfit(o: OrderRow, costs: Map<String, Double>): Double? = manualProfitOf(o)
+
+/** الرقم اليدوي زي ما اتخزن بالظبط — null يعني الخانة فاضية. */
+internal fun manualProfitOf(o: OrderRow): Double? = runCatching {
+    if (o.json.has("manual_profit") && !o.json.isNull("manual_profit")) o.json.optDouble("manual_profit") else null
+}.getOrNull()
+
+/**
+ * تاب الأوردر — مصدر واحد للحالة الحالية: كل أوردر بيظهر في تاب واحد بس،
+ * والعدادات فوق بتتحسب من نفس الدالة فبتطابق اللي ظاهر.
+ */
+internal fun tabKeyOf(o: OrderRow): String {
+    if (isCanceled(o)) return "cancelled"
+    return when (o.status.trim().lowercase()) {
+        "new", "جديد" -> "new"
+        "confirmed", "confirmed_order", "prepared", "preparing", "processing", "مؤكد", "بيتجهز" -> "confirmed"
+        "packed", "packaging", "ready", "ready_to_ship", "transfer", "مستني شحن", "انجهز للشحن" -> "prepared"
+        "shipped", "in_transit", "اتشحن" -> "shipped"
+        "courier", "with_courier", "out_for_delivery", "مع المندوب" -> "courier"
+        "delivered", "done", "completed", "اتسلم" -> "delivered"
+        else -> "other"
+    }
 }
 
 private data class NextStep(val label: String, val toStatus: String)
@@ -492,6 +525,19 @@ fun OrdersScreen(
         return
     }
 
+    // تصفير عداد المكسب: لما الشحنات كلها تبقى اتشحنت، وأول تأكيد شحن يحصل بعد كده يبدأ دورة جديدة.
+    val prevStatus = remember { mutableMapOf<String, String>() }
+    LaunchedEffect(orders) {
+        var shipConfirmed = false
+        orders.forEach { o ->
+            val before = prevStatus[o.id]
+            if (before != null && before != o.status && isPostShip(o)) shipConfirmed = true
+            prevStatus[o.id] = o.status
+        }
+        val nothingLeft = orders.none { !isCanceled(it) && isPreShip(it) }
+        if (shipConfirmed && nothingLeft) Prefs.setProfitResetAt(ctx, System.currentTimeMillis())
+    }
+
     val statuses = listOf(
         "new" to "جديد",
         "confirmed" to "مؤكد",
@@ -499,19 +545,11 @@ fun OrdersScreen(
         "shipped" to "اتشحن",
         "courier" to "مع المندوب",
         "delivered" to "اتسلم",
-        "cancelled" to "ملغي"
+        "cancelled" to "ملغي",
+        "other" to "حالات تانية"
     )
     // نفس تصنيف التاب (bucketOf) — مفيش قايمة حالات تانية
-    fun matches(o: OrderRow, key: String): Boolean = when (key) {
-        "new" -> bucketOf(o) == OrderBucket.NEW
-        "confirmed" -> bucketOf(o) == OrderBucket.PREP
-        "prepared" -> bucketOf(o) == OrderBucket.WAIT
-        "shipped" -> o.status.trim().lowercase() in listOf("shipped", "in_transit")
-        "courier" -> o.status.trim().lowercase() in listOf("courier", "with_courier", "out_for_delivery")
-        "delivered" -> bucketOf(o) == OrderBucket.DONE
-        "cancelled" -> isCanceled(o)
-        else -> false
-    }
+    fun matches(o: OrderRow, key: String): Boolean = tabKeyOf(o) == key
 
     val active = orders.filter { !isCanceled(it) && !it.status.equals("delivered", true) }
     val count = { k: String -> orders.count { matches(it, k) } }

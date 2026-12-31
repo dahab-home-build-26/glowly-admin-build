@@ -619,7 +619,7 @@ fun OrderDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("مكسب الأوردر", color = Text2, fontSize = 13.sp)
                         Spacer(Modifier.weight(1f))
-                        val profit = profitOf(o, costs).orderProfit
+                        val profit = orderProfit(o, costs)
                         if (profit != null) {
                             Text(money(profit), color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         } else {

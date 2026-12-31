@@ -71,7 +71,9 @@ fun ProfitScreen(
 
     LaunchedEffect(Unit) { refresh() }
 
-    val live = orders.filter { !isCanceled(it) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val resetAt = Prefs.profitResetAt(ctx)
+    val live = orders.filter { !isCanceled(it) && inProfitCycle(it, resetAt) }
     fun dateOf(o: OrderRow): LocalDate? =
         orderUpdated(o)?.atZoneSameInstant(ZoneId.systemDefault())?.toLocalDate()
 

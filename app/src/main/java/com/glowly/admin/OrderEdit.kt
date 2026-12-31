@@ -75,6 +75,10 @@ fun OrderEditDialog(
     var shipCharged by remember(order.id) {
         mutableStateOf(orderShipCharged(order)?.let { num(it) } ?: "")
     }
+    // مكسب الأوردر: خانة يدوية بحتة — منار بتكتب الرقم بنفسها (موجب أو سالب) وبيتحفظ زي ما هو.
+    var manualProfit by remember(order.id) {
+        mutableStateOf(manualProfitOf(order)?.let { num(it) } ?: "")
+    }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
@@ -139,15 +143,20 @@ fun OrderEditDialog(
                         label = { Text("شحن على العميلة") }, singleLine = true, modifier = Modifier.weight(1f)
                     )
                 }
-                val pc = productCost.toDoubleOrNull()
-                val sp = shipPaid.toDoubleOrNull() ?: 0.0
-                if (pc != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "المكسب = ${num(orderPaid(order))} − $pc − $sp = ${num(orderPaid(order) - pc - sp)} ج.م",
-                        color = Accent, fontSize = 12.sp
-                    )
-                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    manualProfit,
+                    { v -> manualProfit = v.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' || ch == '+' } },
+                    label = { Text("مكسب الأوردر (بإيدك)") },
+                    placeholder = { Text("مثال: 50 أو -20") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "الرقم ده بيتحفظ زي ما كتبتيه — مفيش أي حسبة أوتوماتيك. سيبيه فاضي لو لسه مش معروف.",
+                    color = Muted, fontSize = 11.5.sp, lineHeight = 16.sp
+                )
                 err?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, color = StLateFg, fontSize = 12.sp, lineHeight = 18.sp)
@@ -175,6 +184,7 @@ fun OrderEditDialog(
                         productCost.toDoubleOrNull()?.let { put("product_cost", it) }
                         shipPaid.toDoubleOrNull()?.let { put("ship_paid", it) }
                         shipCharged.toDoubleOrNull()?.let { put("ship_cost", it) }
+                        put("manual_profit", manualProfit.trim().toDoubleOrNull() ?: JSONObject.NULL)
                     }
                     val res = runCatching {
                         withContext(Dispatchers.IO) {
