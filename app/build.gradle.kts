@@ -37,11 +37,16 @@ android {
         release {
             // R8 جرّبناه مرة: بيدخل بعد الكومبايل فبيتقطع برضه (شوف STATE.md)
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            // التوقيع بس لو المفتاح موجود محليًا — على CI الحزمة تطلع غير موقّعة وأنا أوقّعها بعدين
+            if (rootProject.file("keystore.properties").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         // نسخة التطوير بتتوقّع بنفس مفتاح الإصدار عشان تتركّب فوق النسخة القديمة
         debug {
-            signingConfig = signingConfigs.getByName("release")
+            if (rootProject.file("keystore.properties").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
