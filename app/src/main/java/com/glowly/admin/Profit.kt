@@ -99,7 +99,8 @@ fun ProfitScreen(
         val net: Double,
         val unknownCostCount: Int,
         val unknownCostTotal: Double,
-        val shipUnknownCount: Int
+        val shipUnknownCount: Int,
+        val manualMissingCount: Int
     )
 
     fun bucket(p: Period): Bucket {
@@ -115,6 +116,7 @@ fun ProfitScreen(
         var paidShip = 0.0
         var shipProfit = 0.0
         var orderProfit = 0.0
+        var manualMissing = 0
         var unknown = 0
         var unknownTotal = 0.0
         var shipUnknown = 0
@@ -137,8 +139,10 @@ fun ProfitScreen(
             } else {
                 b.productCost?.let { cost += it }
                 b.productProfit?.let { prodProfit += it }
-                b.orderProfit?.let { orderProfit += it }
             }
+            // المكسب اللي بيتعرض = الرقم اللي منار كتبته بإيدها. مش متسجل ≠ صفر.
+            val manual = manualProfitOf(o)
+            if (manual != null) orderProfit += manual else manualMissing++
             val got = orderPaid(o)
             collected += got
             stillDue += (b.orderTotal - got).coerceAtLeast(0.0)
@@ -171,7 +175,8 @@ fun ProfitScreen(
             net = realized - exp,
             unknownCostCount = unknown,
             unknownCostTotal = unknownTotal,
-            shipUnknownCount = shipUnknown
+            shipUnknownCount = shipUnknown,
+            manualMissingCount = manualMissing
         )
     }
 
@@ -202,10 +207,19 @@ fun ProfitScreen(
                 }
             }
             Text(
-                "المكسب المحقق = اللي اتقبض فعلًا − تكلفة المنتج − الشحن اللي اتدفع − المصاريف. " +
-                    "الباقي عند الاستلام مش فلوس في الإيد، عشان كده بيتعرض لوحده كـ«متوقع».",
+                "المكسب هنا هو الرقم اللي بتكتبيه بإيدك في كل أوردر — مفيش أي حسبة أوتوماتيك. " +
+                    "الأوردر اللي لسه من غير رقم بيظهر «مش متسجل» ومش بيتحسب في المجموع.",
                 color = Text3, fontSize = 12.sp, lineHeight = 18.sp
             )
+            if (resetAt > 0L) {
+                val fromDay = java.time.Instant.ofEpochMilli(resetAt)
+                    .atZone(ZoneId.systemDefault()).toLocalDate()
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "الأرقام محسوبة من ${arDayDate(fromDay)} — بعد آخر تصفير لعداد المكسب. اللي قبل كده متقفل على رقمه.",
+                    color = Text3, fontSize = 11.5.sp, lineHeight = 17.sp
+                )
+            }
             error?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, color = StLateFg, fontSize = 12.5.sp, lineHeight = 18.sp)
@@ -226,15 +240,28 @@ fun ProfitScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     // التلاتة اللي منار طلبتهم: مكسب المنتج لوحده، والشحن لوحده، والنهائي
-                    SignedLine("مكسب المنتج", b.productProfit)
+                    SignedLine("تفصيل محسوب: مكسب المنتج", b.productProfit)
                     Spacer(Modifier.height(4.dp))
                     if (b.shipUnknownCount > 0 && b.shipProfit == 0.0) {
-                        SignedLine("مكسب / خسارة الشحن", null, note = "لسه متحسبش")
+                        SignedLine("تفصيل محسوب: مكسب / خسارة الشحن", null, note = "لسه متحسبش")
                     } else {
-                        SignedLine("مكسب / خسارة الشحن", b.shipProfit)
+                        SignedLine("تفصيل محسوب: مكسب / خسارة الشحن", b.shipProfit)
                     }
                     Spacer(Modifier.height(8.dp))
-                    SignedLine("المكسب النهائي", b.orderProfit, bold = true)
+                    val anyManual = b.orders.size > b.manualMissingCount
+                    SignedLine(
+                        "المكسب النهائي (بإيدك)",
+                        if (anyManual) b.orderProfit else null,
+                        bold = true,
+                        note = "مش متسجل"
+                    )
+                    if (b.manualMissingCount > 0) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "${b.manualMissingCount} أوردر من ${b.orders.size} لسه من غير مكسب متسجل — مش محسوبين في المجموع",
+                            color = Text3, fontSize = 11.5.sp, lineHeight = 17.sp
+                        )
+                    }
                     if (b.expenses > 0) {
                         Spacer(Modifier.height(4.dp))
                         Line("المصاريف", -b.expenses)
