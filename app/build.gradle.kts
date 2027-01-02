@@ -13,8 +13,8 @@ android {
         applicationId = "com.glowly.admin"
         minSdk = 26
         targetSdk = 34
-        versionCode = 62
-        versionName = "2.5.44"
+        versionCode = 63
+        versionName = "2.5.45"
     }
     signingConfigs {
         create("release") {
